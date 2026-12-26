@@ -31,10 +31,11 @@ done
 (($(blockdev --getsz "$disk") - end > 2048 + 34)) || exit 0
 
 echo "growing $part to the end of $disk"
+# Noted first: udev can tell the kernel of the new size as soon as sfdisk is done
+old=$(< "/sys/class/block/$name/size")
 sfdisk --no-reread --no-tell-kernel --relocate gpt-bak-std "$disk"
 echo ', +' | sfdisk --no-reread --no-tell-kernel --quiet -N "$n" "$disk"
 # The kernel can take a moment to see the bigger partition: wait for it, or resize2fs finds nothing to do
-old=$(< "/sys/class/block/$name/size")
 for _ in $(seq 20); do
     partx --update --nr "$n" "$disk"
     udevadm settle --timeout=5 || true
