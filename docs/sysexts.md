@@ -311,7 +311,7 @@ user = "linuxbrew"
 - Cockpit has novatron's colours in dark mode, & light mode keeps its own. They are in
   [branding.css](../extensions/cockpit/usr/share/cockpit-sysext/branding/branding.css): change a colour there. Cockpit looks
   for them in `/etc/cockpit/branding`, which the images link to that folder. Dark or light is the browser's choice, or the
-  user's in Cockpit's menu. The pages for logs, services, the terminal & hardware don't read the file, so they keep Cockpit's grey.
+  user's in Cockpit's menu.
 - Cockpit runs confined: its SELinux module (`cockpit-ws-selinux`) is in the images, as a sysext cannot load
   policy, & each session moves into its user's SELinux context.
   `cockpit-selinux` is left out too: it needs setroubleshoot & auditd, with their configuration in `/etc`, which the
@@ -326,6 +326,31 @@ user = "linuxbrew"
   ```nft
   add rule inet novatron machine tcp dport 9090 accept
   ```
+
+### Change Cockpit itself
+
+This sysext is our own version of Cockpit: what is in [extensions/cockpit/usr](../extensions/cockpit/usr) is added to Fedora's
+packages, & wins where both have a file.
+
+| To | In `extensions/cockpit/usr/share/cockpit` |
+|---|---|
+| hide a menu entry | `systemd/override.json` with `{"menu": {"logs": null}}` hides Logs. The names are in that page's `manifest.json` |
+| add a page | a folder with a `manifest.json` & its files: [Cockpit's guide](https://cockpit-project.org/guide/latest/packages.html) |
+| fix a page | a copy of the file with the fix in it, under the same name |
+
+A copy stays as it is when Fedora's Cockpit moves on. So say here what it is for, & add a line to
+[the test](../extensions/cockpit/test) that fails if it can't work any more. These are copies:
+
+- `systemd/{hwinfo,logs,services,terminal}.html`, from Cockpit 375, with one line added, the one with `branding.css`: these
+  pages don't read our colours without it. The test only notices if a file they load is gone. For smaller changes, which come
+  about once a year, compare each with a newer Cockpit's, here 375's. Only our line should differ:
+
+  ```sh
+  cd extensions/cockpit/usr/share/cockpit/systemd
+  curl -fsSL https://raw.githubusercontent.com/cockpit-project/cockpit/375/pkg/systemd/logs.html | diff - logs.html
+  ```
+
+  Once Cockpit's own have the line, delete ours.
 
 ## network, firmware, bench & hardware
 
