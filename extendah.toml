@@ -14,13 +14,13 @@ version = "0.13.0" # defrostediceman/crampon
 [sysext.spawnah]
 version = "0.20.0" # defrostediceman/spawnah
 
-# Fedora's Cockpit with our pages. The second line is what those need for virtual machines: QEMU, virtual TPMs & shared
-# folders, & the third for their backups: restic, & NFS shares to keep them on
+# Fedora's Cockpit with our pages. The second line is what those need for virtual machines: QEMU, the host's USB
+# devices, virtual TPMs & shared folders, & the third for their backups: restic, & NFS shares to keep them on
 [sysext.cockpit]
 version = "0.34.0" # defrostediceman/cockpit-machined
 packages = [
     "cockpit-ws", "cockpit-bridge", "cockpit-system", "cockpit-storaged", "cockpit-podman",
-    "qemu-kvm-core", "qemu-device-display-virtio-vga", "swtpm-tools", "virtiofsd",
+    "qemu-kvm-core", "qemu-device-display-virtio-vga", "qemu-device-usb-host", "swtpm-tools", "virtiofsd",
     "restic", "nfsv4-client-utils",
 ]
 
