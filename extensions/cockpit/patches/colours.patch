@@ -1,0 +1,42 @@
+Cockpit's other pages read branding.css already, which has our colours. Once these do too, delete this file
+
+--- a/usr/share/cockpit/systemd/hwinfo.html
++++ b/usr/share/cockpit/systemd/hwinfo.html
+@@ -4,6 +4,7 @@
+     <title translate="yes">Hardware information</title>
+     <meta charset="utf-8" />
+     <link href="hwinfo.css" type="text/css" rel="stylesheet" />
++    <link href="../../static/branding.css" rel="stylesheet" />
+     <script src="../base1/cockpit.js"></script>
+     <script src="../base1/po.js"></script>
+     <script src="po.js"></script>
+--- a/usr/share/cockpit/systemd/logs.html
++++ b/usr/share/cockpit/systemd/logs.html
+@@ -9,6 +9,7 @@
+   <title translate="yes">Journal</title>
+   <meta charset="utf-8" />
+   <link href="logs.css" rel="stylesheet" />
++  <link href="../../static/branding.css" rel="stylesheet" />
+   <script type="text/javascript" src="../base1/cockpit.js"></script>
+   <script src="../base1/po.js"></script>
+   <script src="po.js"></script>
+--- a/usr/share/cockpit/systemd/services.html
++++ b/usr/share/cockpit/systemd/services.html
+@@ -5,6 +5,7 @@
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+     <link href="services.css" type="text/css" rel="stylesheet" />
++    <link href="../../static/branding.css" rel="stylesheet" />
+     <script src="../base1/cockpit.js"></script>
+     <script src="../base1/po.js"></script>
+     <script src="../manifests.js"></script>
+--- a/usr/share/cockpit/systemd/terminal.html
++++ b/usr/share/cockpit/systemd/terminal.html
+@@ -5,6 +5,7 @@
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+     <link href="terminal.css" type="text/css" rel="stylesheet" />
++    <link href="../../static/branding.css" rel="stylesheet" />
+     <script src="../base1/cockpit.js"></script>
+     <script src="../base1/po.js"></script>
+     <script src="po.js"></script>

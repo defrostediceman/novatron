@@ -29,7 +29,7 @@ jobs:
       - uses: defrostediceman/actions/setup-podman@main
         with:
           version: "6"
-      - uses: defrostediceman/extendah@60dba8ee1d55f442f377f411400925f72f0e7f8f
+      - uses: defrostediceman/extendah@ee68141f47ad52a8fb785fb59ee633c873d49d83
         with:
           run: each build test
       # These are booted too. The arm64 runners have no KVM
@@ -76,6 +76,6 @@ jobs:
           umask 077
           printf '%s\n' "$EXTENSION_KEY" > keys/extension.key
           printf '%s\n' "$REGISTRY_KEY" > keys/registry.key
-      - uses: defrostediceman/extendah@60dba8ee1d55f442f377f411400925f72f0e7f8f
+      - uses: defrostediceman/extendah@ee68141f47ad52a8fb785fb59ee633c873d49d83
         with:
           run: each publish

@@ -1,0 +1,12 @@
+Dark, whatever the browser prefers, until somebody picks another in Cockpit's menu, which keeps it under this name
+
+--- a/usr/share/cockpit/static/login.html
++++ b/usr/share/cockpit/static/login.html
+@@ -8,6 +8,7 @@
+   <meta name="robots" content="noindex" />
+   <meta insert="dynamic_content_here" />
+   <script type="text/javascript">/*insert_translations_here*/</script>
++  <script>localStorage.getItem("shell:style") || localStorage.setItem("shell:style", "dark")</script>
+   <script type="text/javascript" src="cockpit/static/login.js"></script>
+   <link href="cockpit/static/login.css" type="text/css" rel="stylesheet" />
+   <link href="cockpit/static/branding.css" type="text/css" rel="stylesheet" />
