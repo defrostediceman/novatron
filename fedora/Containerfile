@@ -14,15 +14,15 @@ RUN <<'EOF'
 set -euo pipefail
 commit=c07bb6c6cade11ec27f54b243e8a2bceda3db81e
 mkdir /tmp/s && cd /tmp/s
-curl -fsSL --retry 3 --remote-name-all \
-    "https://raw.githubusercontent.com/defrostediceman/stowah/$commit/{stowah,systemd/stowah.service,systemd/stowah.timer}"
+# The archive, as raw.githubusercontent.com often answers 503 to GitHub's own runners
+curl -fsSL --retry 8 "https://github.com/defrostediceman/stowah/archive/$commit.tar.gz" | tar -xz --strip-components=1
 sha256sum -c <<SUMS
 48d43da49f69939aac35a1ac6c85429655d2e6257b9470d2581f03672f659d79  stowah
-3c89397fc6076ab7e80c7ca3a163c34178362812ea2b97dc47f6e6fec1e937c4  stowah.service
-6b603931b9c0fa503c03f9ecc5f01766f86f62e8c730b998ad026a1e6106cc08  stowah.timer
+3c89397fc6076ab7e80c7ca3a163c34178362812ea2b97dc47f6e6fec1e937c4  systemd/stowah.service
+6b603931b9c0fa503c03f9ecc5f01766f86f62e8c730b998ad026a1e6106cc08  systemd/stowah.timer
 SUMS
 install -Dm0755 stowah /stowah/usr/bin/stowah
-install -Dm0644 -t /stowah/usr/lib/systemd/system stowah.service stowah.timer
+install -Dm0644 -t /stowah/usr/lib/systemd/system systemd/stowah.service systemd/stowah.timer
 EOF
 
 # Only a shim & systemd-boot pair checked here reaches a machine's boot partition.
