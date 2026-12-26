@@ -314,8 +314,8 @@ user = "linuxbrew"
   user's in Cockpit's menu. The pages for logs, services, the terminal & hardware don't read the file, so they keep Cockpit's grey.
 - Cockpit runs confined: its SELinux module (`cockpit-ws-selinux`) is in the images, as a sysext cannot load
   policy, & each session moves into its user's SELinux context.
-  `cockpit-selinux` is left out too: it needs setroubleshoot & auditd, with their configuration in `/etc`, which the
-  images do not run. NetworkManager's page is left out: the server uses networkd, which the machined page manages.
+  `cockpit-selinux` is left out too: it needs setroubleshoot, with its configuration in `/etc`, which the images do not
+  have. NetworkManager's page is left out: the server uses networkd, which the machined page manages.
 - `cockpit-nftables` keeps its rules in a table of its own, `inet cockpit_nftables`, & novatron's firewall in
   `inet novatron`: neither flushes the ruleset or touches the other's table. A packet is dropped if either table drops it,
   so a rule on the Firewall page cannot let in what novatron's table drops, only keep out more. Ports are opened in

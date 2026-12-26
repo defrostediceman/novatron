@@ -1,0 +1,26 @@
+# Who changed what a machine trusts & runs. ausearch -k KEY -i shows a key's records: docs/images.md has more.
+# Files in /etc go by SELinux type (ls -Z), as a rule for a folder there stops working, without a word, once a confext
+# is refreshed. A type covers root's & every user's ~/.ssh too. b64: the image has no 32-bit programs.
+
+# Every container & service start makes some of these: they would push the rest out of the log within days.
+# Changes to the packet filter by somebody logged in as root are kept
+-a always,exclude -F msgtype=NETFILTER_CFG -F auid=unset
+-a always,exclude -F msgtype=NETFILTER_CFG -F uid!=0
+-a always,exclude -F msgtype=ANOM_PROMISCUOUS
+-a always,exclude -F msgtype=BPF
+# So would systemd's own notes on what runs, which have the type of units. The first rule that fits decides
+-a never,exit -F arch=b64 -F dir=/run/systemd -F perm=wa
+
+-a always,exit -F arch=b64 -F obj_type=passwd_file_t -F perm=wa -F key=users
+-a always,exit -F arch=b64 -F obj_type=shadow_t -F perm=wa -F key=users
+-a always,exit -F arch=b64 -F obj_type=ssh_home_t -F perm=wa -F key=ssh-keys
+-a always,exit -F arch=b64 -F obj_type=systemd_unit_file_t -F perm=wa -F key=units
+-a always,exit -F arch=b64 -F obj_type=cert_t -F perm=wa -F key=pki
+# The firmware's variables, where a MOK waits to be enrolled
+-a always,exit -F arch=b64 -F obj_type=efivarfs_t -F perm=wa -F key=firmware
+# Both made by tmpfiles.d/extensions-mutable.conf, as a rule for a folder that is not there fails
+-a always,exit -F arch=b64 -F dir=/var/lib/confexts -F perm=wa -F key=extensions
+-a always,exit -F arch=b64 -F dir=/var/lib/extensions -F perm=wa -F key=extensions
+-a always,exit -F arch=b64 -F obj_type=auditd_etc_t -F perm=wa -F key=audit
+# Most else in /etc: sshd, polkit, /etc/containers, /etc/verity.d, /etc/stowah, /etc/novatron
+-a always,exit -F arch=b64 -F obj_type=etc_t -F perm=wa -F key=etc

@@ -184,6 +184,7 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
 | Kernel arguments | `/usr/lib/bootc/kargs.d/10-hardening.toml`, sealed in the UKI: `init_on_alloc=1`, `slab_nomerge`, `randomize_kstack_offset=on`, `vsyscall=none`, `page_alloc.shuffle=1`; & in `20-restart.toml` `panic=30`, `systemd.crash_action=reboot` | cannot be removed; more come from signed add-ons named in `/etc/novatron/uki-addons`, & a new argument is a new line in `fedora/uki-addons.conf` |
 | Modules | `/usr/lib/modprobe.d/60-novatron-blacklist.conf`: rare protocols, FireWire, rare filesystems, test drivers | `/etc/modprobe.d/60-novatron-blacklist.conf` (replaces it) or an earlier-named file with `install MOD /sbin/modprobe --ignore-install MOD` |
 | SSH | `/etc/ssh/sshd_config.d/00-hardening.conf`: keys only, root by key only, 4 tries, no X11 or agent forwarding | a drop-in in the confext named before `00-hardening.conf` (sshd takes the first value it reads) |
+| Audit log | auditd, with `/etc/audit/rules.d/50-novatron.rules`: changes to users, SSH keys, units, certificates, extensions & most of `/etc` ([images.md](images.md#the-audit-log)) | its own file in `/etc/audit/rules.d` |
 | Core dumps | `/usr/lib/systemd/coredump.conf.d/60-novatron.conf`: none kept | `/etc/systemd/coredump.conf.d/` |
 | Privilege | `run0` for `wheel`, with a password; no sudo | a polkit rule in the confext |
 | Extensions | only signed ones merge (`60-signed.conf`) | not overridable from a confext by design |

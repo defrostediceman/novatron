@@ -1,0 +1,3 @@
+# systemd starts before journald turns auditing on, so without audit=1 nothing systemd does is recorded, such as
+# `systemctl enable`. The backlog holds an early start's records until they are read
+kargs = ["audit=1", "audit_backlog_limit=8192"]

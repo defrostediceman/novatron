@@ -62,7 +62,7 @@ set -euo pipefail
 dnf -y upgrade bootc
 # python3 reads novatron-provision's machine files
 dnf -y install --setopt=install_weak_deps=False \
-    cockpit-ws-selinux dracut e2fsprogs efibootmgr hostname iproute jq less mokutil nftables openssh-server podman \
+    audit cockpit-ws-selinux dracut e2fsprogs efibootmgr hostname iproute jq less mokutil nftables openssh-server podman \
     policycoreutils polkit python3 qemu-guest-agent selinux-policy-targeted skopeo smartmontools swtpm-selinux \
     systemd-boot-unsigned systemd-container systemd-networkd systemd-resolved tzdata util-linux vim-minimal zram-generator
 dnf clean all
@@ -94,7 +94,9 @@ done
 
 semodule -i /usr/share/selinux/packages/run0.cil /usr/share/selinux/packages/importd.cil /usr/share/selinux/packages/tpm2.cil \
     /usr/share/selinux/packages/networkd.cil
-systemctl enable sshd systemd-networkd systemd-resolved systemd-timesyncd stowah.service stowah.timer \
+# auditd reads its rules from /etc alone. Fedora's own files, by link: the basics, go on after a mistake, & kernel modules
+ln -s -t /etc/audit/rules.d /usr/share/audit-rules/{10-base-config,12-cont-fail,43-module-load}.rules
+systemctl enable sshd systemd-networkd systemd-resolved systemd-timesyncd auditd audit-rules stowah.service stowah.timer \
     confext-unmerge shim-update registry-login novatron-firewall novatron-growroot novatron-uki-addons fstrim.timer \
     novatron-fallback
 rm -rf /boot/efi /run/dnf /run/selinux-policy /var/log/* /var/cache/* /var/lib/*

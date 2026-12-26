@@ -429,6 +429,20 @@ test:
     check "the kernel is hardened" bash -c '[ "$(sysctl -n kernel.kptr_restrict kernel.dmesg_restrict kernel.sysrq fs.protected_regular | tr "\n" " ")" = "2 1 0 2 " ]'
     check "rare protocols & filesystems do not load" bash -c 'modprobe -c | grep -qx "install sctp /bin/false" && modprobe -c | grep -qx "install hfsplus /bin/false" && ! modprobe hfsplus 2> /dev/null'
     check "no core dumps are kept" bash -c 'systemd-analyze cat-config systemd/coredump.conf | grep -qx "Storage=none"'
+    check "auditd runs, & every rule is loaded" bash -c 'systemctl is-active auditd && [ "$(systemctl show -P Result audit-rules)" = success ] && [ "$(auditctl -l | wc -l)" = "$(cat /etc/audit/rules.d/*.rules | grep -c "^-a")" ]'
+    # audited KEY COMMAND: what COMMAND does is recorded under KEY
+    audited() {
+        local since
+        since=$(date +%T)
+        bash -c "$2" && sleep 1 && ausearch --input-logs -ts "$since" -k "$1" -i | grep 'type=SYSCALL.*success=yes'
+    }
+    check "it records a new user" audited users "useradd audited"
+    check "& an SSH key" audited ssh-keys "echo '# key' >> /var/home/tester/.ssh/authorized_keys"
+    check "& a unit systemd itself enables" audited units "systemctl disable fstrim.timer && systemctl enable fstrim.timer"
+    for key in etc:/etc/audited pki:/etc/pki/audited extensions:/var/lib/confexts/audited audit:/etc/audit/audited; do
+        check "& a change in ${key#*:}" audited "${key%:*}" "touch ${key#*:} && rm ${key#*:}"
+    done
+    check "& a kernel module" audited module-load "modprobe dummy && rmmod dummy"
     check "fstrim trims the root partition beneath composefs" bash -c 'systemctl -q is-enabled fstrim.timer && systemctl start fstrim.service && dev=$(findmnt -no SOURCE /var | sed "s/\[.*//") && if [ "$(lsblk -dno DISC-GRAN "$dev" | tr -d " ")" = 0B ]; then echo "$dev cannot discard"; else fstrim --listed-in /proc/self/mountinfo --dry-run --verbose | tee /dev/stderr | grep -q " trimmed on $dev$"; fi'
     check "one port online is enough" bash -c 'systemctl show -P ExecStart systemd-networkd-wait-online | grep -q -- --any && systemctl start systemd-networkd-wait-online'
     check "the merge in the initramfs needs the labelled folder" bash -c 'grep -q ConditionPathIsDirectory /usr/lib/systemd/system/systemd-confext-sysroot.service.d/10-bootc.conf && lsinitrd "/usr/lib/modules/$(uname -r)/initramfs.img" | grep -q systemd-confext-sysroot.service.d/10-bootc.conf'
@@ -468,7 +482,10 @@ test:
     check "its service started by itself" systemctl is-active probe
     check "/etc is writable" bash -c 'echo kept > /etc/kept && useradd kept'
     check "sshd & passwd keep their labels" bash -c 'stat -c %C /etc/passwd /etc/shadow | tr "\n" " " | grep "passwd_file_t.*shadow_t"'
+    check "its audit rule is loaded" bash -c 'auditctl -l | grep key=probe'
     systemd-confext refresh --always-refresh=yes
+    refreshed() { touch /etc/after-refresh && sleep 1 && ausearch --input-logs -ts recent -k etc -f after-refresh; }
+    check "auditd still records changes in /etc after a refresh" refreshed
     check "changes outlive a refresh" bash -c 'grep kept /etc/kept && id kept'
     unmerged() {
         systemctl show -P After confext-unmerge | grep -qw bootc-finalize-staged.service && ! journalctl -b | grep "ordering cycle" &&
@@ -635,7 +652,8 @@ test:
         mk bad-unsigned sysext unsigned x86-64; mk bad-other sysext two x86-64; mk bad-plain sysext plain x86-64
         mk anyarch sysext one arm64
         c=trees/probe/etc
-        mkdir -p "$c"/{extension-release.d,sysusers.d,systemd/system/multi-user.target.wants}
+        mkdir -p "$c"/{audit/rules.d,extension-release.d,sysusers.d,systemd/system/multi-user.target.wants}
+        echo "-a always,exit -F arch=b64 -F dir=/var/srv -F perm=wa -F key=probe" > "$c"/audit/rules.d/60-probe.rules
         echo ID=_any > "$c"/extension-release.d/extension-release.probe
         echo probe-host > "$c"/hostname
         echo '"'"'u probe - "Probe"'"'"' > "$c"/sysusers.d/probe.conf

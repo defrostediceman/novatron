@@ -247,24 +247,9 @@ check_selinux() {
     local mode avcs n
     mode=$(getenforce 2> /dev/null || echo Disabled)
     if [[ $mode == Enforcing ]]; then ok selinux "enforcing"; else fail selinux "$mode"; fi
-    # auditd takes the audit records when it runs; otherwise journald has them, or the kernel log
-    if command -v ausearch > /dev/null && systemctl is-active -q auditd 2> /dev/null; then
-        avcs=$(ausearch -m AVC -ts boot 2>&1)
-        case $? in
-            0) ;;
-            1)
-                [[ $avcs == *"<no matches>"* ]] || {
-                    warn avc "not checkable: ausearch failed"; return
-                }
-                avcs=
-                ;;
-            *)
-                warn avc "not checkable: ausearch failed"; return
-                ;;
-        esac
-    elif ! avcs=$(journalctl -b -o cat _TRANSPORT=audit + _TRANSPORT=kernel 2> /dev/null); then
-        warn avc "not checkable: journalctl failed"
-        return
+    # The journal has every audit record, also while auditd runs, & keeps them when its log is full
+    if ! avcs=$(journalctl -b -o cat _TRANSPORT=audit + _TRANSPORT=kernel 2> /dev/null); then
+        warn avc "not checkable: journalctl failed"; return
     fi
     avcs=$(grep 'avc: *denied' <<< "$avcs")
     n=$(grep -c . <<< "$avcs")
@@ -423,7 +408,7 @@ check_etc_drift() {
                 kind = "~"; path = "/etc" path
             }
             !(path in seen) { seen[path] = 1; print kind path }
-        ' <<< "$out" | grep -vE '^.(/etc/machine-id|/etc/\.updated|/etc/\.pwd\.lock|/etc/\.systemd-confext|/etc/ssh/ssh_host_.*|/etc/(passwd|shadow|group|gshadow|subuid|subgid)-)$')
+        ' <<< "$out" | grep -vE '^.(/etc/machine-id|/etc/\.updated|/etc/\.pwd\.lock|/etc/\.systemd-confext|/etc/audit/audit\.rules(\.prev)?|/etc/ssh/ssh_host_.*|/etc/(passwd|shadow|group|gshadow|subuid|subgid)-)$')
     fi
     if ((${#changes[@]})); then
         warn etc-drift "${#changes[@]} change(s) from the image's /etc: $(some "${changes[@]}")"
