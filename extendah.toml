@@ -12,7 +12,7 @@ version = "0.12.0" # defrostediceman/crampon
 
 # Virtual machines & containers. For machines it needs the QEMU of the cockpit sysext
 [sysext.spawnah]
-version = "0.19.22" # defrostediceman/spawnah
+version = "0.20.0" # defrostediceman/spawnah
 
 # Fedora's Cockpit with our pages. The second line is what those need for virtual machines: QEMU, virtual TPMs & shared
 # folders, & the third for their backups: restic, & NFS shares to keep them on
