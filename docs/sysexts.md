@@ -310,8 +310,8 @@ user = "linuxbrew"
   this one too.
 - Cockpit has novatron's colours in dark mode, & light mode keeps its own. They are in
   [branding.css](../extensions/cockpit/usr/share/cockpit-sysext/branding/branding.css): change a colour there. Cockpit looks
-  for them in `/etc/cockpit/branding`, which the images link to that folder. Dark or light is the browser's choice, or the
-  user's in Cockpit's menu.
+  for them in `/etc/cockpit/branding`, which the images link to that folder. Cockpit starts dark, whatever the browser prefers,
+  until somebody picks light or auto in its menu. The browser remembers that.
 - Cockpit runs confined: its SELinux module (`cockpit-ws-selinux`) is in the images, as a sysext cannot load
   policy, & each session moves into its user's SELinux context.
   `cockpit-selinux` is left out too: it needs setroubleshoot & auditd, with their configuration in `/etc`, which the
@@ -329,28 +329,26 @@ user = "linuxbrew"
 
 ### Change Cockpit itself
 
-This sysext is our own version of Cockpit: what is in [extensions/cockpit/usr](../extensions/cockpit/usr) is added to Fedora's
-packages, & wins where both have a file.
+This sysext is our own version of Cockpit: Fedora's packages, with our changes in [extensions/cockpit](../extensions/cockpit).
 
-| To | In `extensions/cockpit/usr/share/cockpit` |
+| To | |
 |---|---|
-| hide a menu entry | `systemd/override.json` with `{"menu": {"logs": null}}` hides Logs. The names are in that page's `manifest.json` |
-| add a page | a folder with a `manifest.json` & its files: [Cockpit's guide](https://cockpit-project.org/guide/latest/packages.html) |
-| fix a page | a copy of the file with the fix in it, under the same name |
+| hide a menu entry | `usr/share/cockpit/systemd/override.json` with `{"menu": {"logs": null}}` hides Logs. The names are in that page's `manifest.json` |
+| add a page | a folder in `usr/share/cockpit` with a `manifest.json` & its files: [Cockpit's guide](https://cockpit-project.org/guide/latest/packages.html) |
+| change a file | a patch in `patches/`, with what it is for in its first line |
 
-A copy stays as it is when Fedora's Cockpit moves on. So say here what it is for, & add a line to
-[the test](../extensions/cockpit/test) that fails if it can't work any more. These are copies:
+To make a patch, get the file, copy it, change the copy & compare the two:
 
-- `systemd/{hwinfo,logs,services,terminal}.html`, from Cockpit 375, with one line added, the one with `branding.css`: these
-  pages don't read our colours without it. The test only notices if a file they load is gone. For smaller changes, which come
-  about once a year, compare each with a newer Cockpit's, here 375's. Only our line should differ:
+```sh
+mkdir a && podman run --rm quay.io/fedora/fedora:45 bash -c 'dnf -qy download cockpit-ws && rpm2archive -n - < cockpit-ws-*.rpm' | tar -x -C a
+cp -r a b && $EDITOR b/usr/share/cockpit/static/login.html
+diff -ur --no-dereference a b > extensions/cockpit/patches/mine.patch
+rm -r a b
+```
 
-  ```sh
-  cd extensions/cockpit/usr/share/cockpit/systemd
-  curl -fsSL https://raw.githubusercontent.com/cockpit-project/cockpit/375/pkg/systemd/logs.html | diff - logs.html
-  ```
-
-  Once Cockpit's own have the line, delete ours.
+The login page is in `cockpit-ws`, & most others are in `cockpit-system`. Files that end in `.gz` can't be patched. When a new Cockpit
+changes those lines, or one beside them, the build stops & names the patch, & machines keep what they have: make the patch
+again, or delete it if Cockpit has the fix now.
 
 ## network, firmware, bench & hardware
 
