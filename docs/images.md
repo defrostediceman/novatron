@@ -72,9 +72,10 @@ The minimal Fedora bootc system, changed in these ways:
   Boot, is a `WARN`, not a `FAIL`, & so is anything it cannot check. It changes nothing.
   - `/etc` drift: bootc's composefs keeps the image's `/etc` under the writable one it binds over it, so a bind of `/`
     alone onto `/mnt`, in a private mount namespace, shows the image's, to compare with the deployment's own
-    (`/sysroot/state/deploy/<digest>/etc`). Files the machine writes for itself (`machine-id`, SSH host keys, the
-    `passwd`-style backups) are left out, & what was written while a confext was merged, in
+    (`/sysroot/state/deploy/<digest>/etc`). Files the machine writes for itself (`machine-id`, SSH host keys, auditd's
+    `audit.rules`, the `passwd`-style backups) are left out, & what was written while a confext was merged, in
     `/var/lib/extensions.mutable/etc`, is compared too, so it can list files a merged confext wrote there. Only content counts, not modes or owners. On ostree it is `ostree admin config-diff`.
+- auditd records changes to what the machine trusts & runs: [the audit log](#the-audit-log).
 - Login shells also read `/usr/lib/profile.d/*.sh`, so a sysext, which cannot reach `/etc/profile.d`, can add to them.
 - Home directories under `/var/home` get the right SELinux labels.
 
@@ -87,6 +88,73 @@ RUN rm -rf /boot/EFI
 COPY system-files/ /
 RUN bootc container lint
 ```
+
+## The audit log
+
+`auditd` records changes to what a machine trusts & runs, in `/var/log/audit`. Its rules are Fedora's own for kernel modules &
+[a short file of ours](../fedora/system-files/etc/audit/rules.d/50-novatron.rules). Each has a key:
+
+| Key | Records changes to |
+|---|---|
+| `users` | accounts, groups & passwords |
+| `ssh-keys` | root's & every user's `~/.ssh` |
+| `units` | systemd units in `/etc`, also by `systemctl enable` |
+| `pki` | `/etc/pki`: certificates & the keys that signatures are checked with |
+| `firmware` | the firmware's variables, where a MOK waits to be enrolled |
+| `extensions` | `/var/lib/confexts` & `/var/lib/extensions`: which images merge. stowah keeps the images themselves elsewhere |
+| `audit` | `/etc/audit` |
+| `etc` | most else in `/etc`: sshd, polkit, `/etc/containers`, `/etc/verity.d`, `/etc/stowah`, `/etc/novatron` |
+| `module-load`, `module-unload` | the kernel's modules |
+
+Logins, `run0` & SELinux's denials are recorded without a rule, & so is a change to the packet filter by a person, with `run0` or
+as root, such as `nft flush ruleset`. Not recorded are:
+
+- folders in `/etc` with an SELinux type of their own: `modprobe.d`, `profile.d`, `selinux`, `sysctl.d`, `udev/rules.d` &
+  `yum.repos.d` are the main ones. A rule for one is below;
+- the programs people run, & changes made by 32-bit programs, which the image has none of;
+- what services & containers do to the packet filter, & all changes to bridges & BPF programs, as every container start makes some.
+
+| To | |
+|---|---|
+| see a key's records | `run0 ausearch --input-logs -k ssh-keys -i` |
+| see one file's, today | `run0 ausearch --input-logs -ts today -f sshd_config -i`. No folder: a full path misses a change made from inside it |
+| see how much there is of what | `run0 aureport --input-logs --summary`, & `--key --summary` by key |
+| see the rules in force | `run0 auditctl -l` |
+
+`auid` is who logged in, but after `run0` it is always root. Who gave their password to `run0`, & when, is in
+`run0 ausearch --input-logs -m USER_AUTH -x polkit-agent-helper-1 -i`.
+
+The log takes at most 40 MB: then the oldest of its five files goes. An OS update, which copies `/etc`, makes a few MB. If the
+disk fills up, auditd stops writing, & nothing else stops. Once there is room again, `run0 auditctl --signal resume` or a restart
+starts it again. The journal has the same records (`journalctl _TRANSPORT=audit`), also from that time. Cockpit's Logs page
+doesn't show them, as they have no priority & it asks for one: use its Terminal.
+
+**A machine's own rules** go in its confext, in a file such as `/etc/audit/rules.d/60-machine.rules`:
+
+```
+-a always,exit -F arch=b64 -F dir=/var/srv -F perm=wa -F key=srv
+-a always,exit -F arch=b64 -F obj_type=udev_rules_t -F perm=wa -F key=udev
+```
+
+- Outside `/etc`, name the real folder, which must be there: `/var/srv` & not `/srv`, `/var/home` & not `/home`.
+- In `/etc`, name the SELinux type, the third part of what `ls -Zd /etc/udev/rules.d` shows. The rule covers every file of
+  that type. One that names a folder there stops working once a confext is refreshed.
+- A file named `50-novatron.rules` replaces ours. The first rule that fits decides, & files are read in order of their names.
+- `run0 systemctl restart audit-rules` loads a change. To load it with each new version, add that to the confext item's `check`
+  in stowah's configuration:
+
+  ```toml
+  check = "systemctl reload-or-restart novatron-firewall && systemctl restart audit-rules"
+  ```
+
+  stowah then refuses a version with a mistake in a rule, or with one for a folder that is not there, & keeps the version before.
+- At a start, such a rule is left out, the others load, & `audit-rules` shows as failed:
+  `journalctl -b -u audit-rules -g error` names its line in `/etc/audit/audit.rules`, which has all the files together.
+
+**To turn it off**, put two files in the confext's `/etc/audit`, for the next start: a link to `/dev/null` named
+`rules.d/50-novatron.rules`, & as `auditd.conf` a copy of the machine's with `write_logs = no`. Logins, denials & modules are then
+in the journal alone. Don't mask the units: without auditd the kernel's queue fills up & it logs errors, & without audit-rules the
+`check` above fails.
 
 ## An update that does not start
 
