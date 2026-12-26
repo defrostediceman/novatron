@@ -874,7 +874,7 @@ ext *args:
     set -euo pipefail
     ref=$(grep -ohP 'defrostediceman/extendah@\K\w+' {{ quote(justfile_directory()) }}/.github/workflows/*.yaml | sort -u)
     file={{ quote(cache_directory()) }}/extendah/$ref.just
-    [[ -s $file ]] || { curl -fsSL --create-dirs -o "$file.new" "https://raw.githubusercontent.com/defrostediceman/extendah/$ref/extendah.just" && mv "$file.new" "$file"; }
+    [[ -s $file ]] || { curl -fsSL --retry 3 --create-dirs -o "$file.new" "https://raw.githubusercontent.com/defrostediceman/extendah/$ref/extendah.just" && mv "$file.new" "$file"; }
     exec {{ quote(just_executable()) }} -f "$file" -d . {{ args }}
 
 # What the published nvidia sysext is made of, as a version: its files, & the certificates & key that machines trust it by
