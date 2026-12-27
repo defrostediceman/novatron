@@ -216,6 +216,8 @@ Files. They come from Flatpak or sysexts.
   `/run` at boot, root-only as NetworkManager wants, unless one was changed on the machine & saved to `/var`.
 - UPower & power-profiles-daemon for the battery & power modes, BlueZ for Bluetooth, thermald for Intel CPUs' thermal
   controls (on Intel hardware only) & bolt to approve Thunderbolt devices.
+- `powerprofilesctl`, `switcherooctl`, `gdctl` & `flatpak-bisect` are left out: they need PyGObject, a Python module nothing else
+  in use here does. Settings has the power modes & displays, & an app's right-click menu can start it on the other GPU.
 - mDNS through the firewall, for finding printers, casting & `.local` names.
 - fprintd, with authselect's `with-fingerprint`: where there is a reader, enrol a finger in Settings → Users, & GDM, the
   lock screen & `run0` take it as well as the password.
