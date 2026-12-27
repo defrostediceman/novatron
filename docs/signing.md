@@ -59,10 +59,10 @@ reboot. stowah checks each file before it puts it there, so this happens only wi
 What the machine trusts: the certificates in `/usr/lib/verity.d`, `/usr/local/lib/verity.d`, `/etc/verity.d` &
 `/run/verity.d` (the last two only after the boot's first merge), and whatever the kernel trusts, as systemd asks the
 kernel first: Fedora's kernel is built with `CONFIG_DM_VERITY_VERIFY_ROOTHASH_SIG_SECONDARY_KEYRING` &
-`_PLATFORM_KEYRING`, so it takes signatures by its built-in key, the secondary & machine keyrings (every enrolled MOK)
-and the platform keyring (the firmware's `db`). A MOK key, such as the one for NVIDIA's modules, can therefore sign
-extensions too: keep it apart from the extension key, & as safe. An image signed for the arm64 partition types merges
-on x86-64 too.
+`_PLATFORM_KEYRING`, so it takes signatures by its built-in key, the secondary & machine keyrings (every enrolled MOK, but
+only while Secure Boot is on) and the platform keyring (the firmware's `db`). A MOK key, such as the one for NVIDIA's modules,
+can therefore sign extensions too: keep it apart from the extension key, & as safe. An image signed for the arm64 partition
+types merges on x86-64 too.
 
 **A build needs a certificate.** With none, every extension would be refused, so the build fails. The extension signing certificate goes in
 `fedora/system-files/usr/lib/verity.d/` as a PEM `.crt` (the public half only: the build refuses a key), where the build

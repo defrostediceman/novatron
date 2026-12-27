@@ -95,9 +95,9 @@ Four separate checks:
 - **Extensions.** The image policy (`/usr/lib/systemd/{sysext,confext}.conf.d/60-signed.conf`) merges only disk images
   whose dm-verity root hash is signed: `root=signed+absent:usr=signed+absent` for sysexts, `root=signed+absent` for
   confexts. The extension certificate is `/usr/lib/verity.d/novatron-ext.crt`; the build copies it & the policy into
-  the initramfs, & refuses to build with no certificate at all. The kernel is asked first, so anything signed by an
-  enrolled MOK merges too. One refused image fails the whole boot-time merge of its kind, so a refused image must never
-  reach those folders.
+  the initramfs, & refuses to build with no certificate at all. The kernel is asked first, so while Secure
+  Boot is on, anything signed by an enrolled MOK merges too. One refused image fails the whole boot-time merge of its kind,
+  so a refused image must never reach those folders.
 - **Image signatures.** Published images & sysexts are signed with sigstore, key [cosign.pub](../cosign.pub). The
   image ships `/usr/share/containers/policy.json` requiring novatron's signature for
   `ghcr.io/defrostediceman/novatron`, with the key at `/usr/share/pki/sigstore/novatron.pub` & a `registries.d` entry, so
@@ -123,7 +123,8 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   for SELinux: `/etc/hostname`, `sysusers.d` & `credstore/passwd.hashed-password.<user>` for the user (a hash only, no
   trailing newline), `tmpfiles.d` for the home, `authorized_keys` & each `--file`.
 - **The confext.** `--confext FILE.raw` puts the signed confext in `/var/lib/confexts` & creates
-  `/var/lib/extensions.mutable/etc` labelled `etc_t`, so it merges in the initramfs of the very first boot.
+  `/var/lib/extensions.mutable/etc` labelled `etc_t`, so it merges in the initramfs of the very first boot,
+  if the machine [trusts its certificate by then](install.md#a-confext-with-a-certificate-of-its-own).
   `--var-tree DIR` copies a folder into `/var`, such as stowah's records from a previous install.
 - **Secrets.** `--seal NAME=FILE` (install mode only) seals a file with the machine's TPM into
   `/etc/credstore.encrypted`, such as `stowah.registry`. It is sealed without PCRs, as the live system's differ from
