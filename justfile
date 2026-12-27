@@ -997,8 +997,15 @@ boot name:
     read -r -d '' homebrew_at_boot << 'EOF' || true
     check "no failed units" settled
     check "the sysext merged in the initramfs" bash -c 'journalctl -b -o cat -u systemd-sysext-sysroot.service | grep -q homebrew && test -e /usr/lib/extension-release.d/extension-release.homebrew'
-    check "homebrew-setup skips the Homebrew already in place" bash -c '[ "$(systemctl show -P ConditionResult homebrew-setup)" = no ] && cd / && runuser -u linuxbrew -- git -C /home/linuxbrew/.linuxbrew/Homebrew describe --tags'
+    check "homebrew-setup leaves the Homebrew already in place" bash -c '[ "$(systemctl show -P Result homebrew-setup)" = success ] && ! journalctl -b -o cat -u homebrew-setup | grep "^Homebrew .* is in " && cd / && runuser -u linuxbrew -- git -C /home/linuxbrew/.linuxbrew/Homebrew describe --tags'
     check "brew & what it installed still run" bash -c 'runuser -l tester -c "brew --version && hello" | grep -qx "Hello, world!"'
+    # as on a machine that had Homebrew before: a login user's, & no linuxbrew
+    systemd-sysext unmerge && userdel linuxbrew
+    systemd-tmpfiles --create - <<< 'Z /var/home/linuxbrew - tester tester -'
+    check "with a login user's Homebrew there already, a merge makes linuxbrew" bash -c 'systemd-sysext refresh && id linuxbrew'
+    check "& gives it all of that Homebrew" bash -c '[ "$(find /var/home/linuxbrew -printf "%u\n" | sort -u | tee /dev/stderr)" = linuxbrew ]'
+    check "so brew can change it" bash -c 'cd / && /usr/bin/brew uninstall hello'
+    check "no failed units after" settled
     EOF
 
     name="{{ name }}" port=${PORT:-2222} web=${WEB_PORT:-9092}

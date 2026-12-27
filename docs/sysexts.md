@@ -270,6 +270,7 @@ come from [stowah](https://github.com/defrostediceman/stowah), not from the syse
   again: `brew update` keeps it current from then on, from GitHub. A merge or refresh at runtime restarts it
   (`EXTENSION_RESTART_UNITS`) & returns once it is done, so no reboot is needed: it makes its user & folders itself.
   stowah's brew items run after it as long as the `sysext.homebrew` item comes before them.
+  A Homebrew that is there already, from before the sysext, is kept, & becomes `linuxbrew`'s, whoever had it.
 - The prefix belongs to `linuxbrew`, a system user from `sysusers.d`, with its directories from `tmpfiles.d`.
   Homebrew lets only one user write its prefix: it runs with `umask go-w`, & git refuses a repository another user
   owns. So stowah installs as `linuxbrew`, & everyone else uses what it installs.
