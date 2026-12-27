@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -34,7 +34,7 @@ jobs:
         with:
           run: each build test
       # These are booted too. The arm64 runners have no KVM
-      - if: matrix.runner == 'ubuntu-24.04'
+      - if: matrix.runner == 'ubuntu-latest'
         run: |
           sudo apt-get -qq update
           sudo apt-get -qq install -y --no-install-recommends ovmf qemu-system-x86 >/dev/null
@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     environment: publish
     timeout-minutes: 20
