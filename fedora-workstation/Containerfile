@@ -29,6 +29,8 @@ dnf -y install --setopt=install_weak_deps=False \
     intel-npu-firmware intel-vsc-firmware iwlbluetooth-firmware iwlwifi-mld-firmware iwlwifi-mvm-firmware linux-firmware \
     realtek-firmware wireless-regdb $ucode
 dnf clean all
+# They need PyGObject, a Python module that isn't here, so they only fail. GNOME asks the services over D-Bus instead
+rm -f /usr/bin/{flatpak-bisect,gdctl,powerprofilesctl,switcherooctl}
 # With Secure Boot, fwupd starts its Fedora-signed EFI program through shim, which it copies beside systemd-boot from here.
 ln -s "../../../lib/shim/shim$efi.efi" "/usr/libexec/fwupd/efi/shim$efi.efi.signed"
 test -e "/usr/libexec/fwupd/efi/shim$efi.efi.signed" -a -e "/usr/libexec/fwupd/efi/fwupd$efi.efi.signed"

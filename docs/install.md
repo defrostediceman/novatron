@@ -24,7 +24,8 @@ and memory for the image: about 1 GB for the server, 2.6 GB for the workstation.
        --password-hash-file hash --ssh-key-file keys --file /etc/novatron/mok.der=mok.der -- --wipe
    ```
 
-   For a desktop it is `workstation:45`. If the machine has a confext, add `--confext NAME.raw`, so that the first boot has it.
+   For a desktop it is `workstation:45`. If the machine has a confext, add `--confext NAME.raw`, and see
+   [which certificate it needs](#a-confext-with-a-certificate-of-its-own), or the first boot goes without it.
 
 3. Reboot, and log in over SSH.
 4. For Secure Boot, run `run0 mokutil --import /etc/novatron/mok.der` and choose a one-time password. Reboot. On the machine's own
@@ -75,16 +76,31 @@ bootc-arg --wipe
 - The password goes in only as a hash.
 - `--confext FILE.raw` puts a signed confext in place, ready to merge at the first boot, & `--var-tree DIR`
   copies a folder into `/var`, labelled, such as what stowah fetched on a machine's previous install.
+- With a confext, the install gets its machine ID (`/etc/machine-id`) here, so it has the same one in a boot without the confext.
+  Without a confext, systemd makes one at the first boot.
 - `--seal NAME=FILE` seals a secret with the machine's TPM into `/etc/credstore.encrypted`, such as stowah's
   `stowah.registry` login. A disk image is made without that TPM, so seal it on the machine after the first boot instead.
   It is sealed without PCRs, which differ between the live system & the install: seal it again on
   the machine, to bind it to [its Secure Boot state & novatron's images](signing.md#sealed-images).
 
+## A confext with a certificate of its own
+
+A confext signed with novatron's own key loads at once. For one signed with another key, the machine has to approve that certificate
+in step 4 too, and it loads only while Secure Boot is on: with it off, the kernel takes no approved certificate. So on a new machine:
+
+- Keep `--user` and `--ssh-key-file`, or nobody can log in before that.
+- Make `confext.der` from its certificate as in step 1, and add `--file /etc/novatron/confext.der=confext.der` in step 2.
+- In step 4, `run0 mokutil --import /etc/novatron/mok.der /etc/novatron/confext.der`.
+
+A machine that is installed again still has both approved. Turn Secure Boot on before you start the new system, and the first boot has
+the confext.
+
 ## A confext with the users in it
 
-A machine's confext can hold its users too, in place of `--user`. For the first boot to have them, `novatron-provision` must put the
-confext there: it is merged before the root file system's own systemd starts, and only if the folder
-`/var/lib/extensions.mutable/etc` is there, which `--confext` makes.
+A machine's confext can hold its users too, in place of `--user`, where the first boot
+[trusts its certificate](#a-confext-with-a-certificate-of-its-own). `novatron-provision` must also have put the confext there: it is
+merged before the root file system's own systemd starts, and only if the folder `/var/lib/extensions.mutable/etc` is there, which
+`--confext` makes.
 
 - Their passwords come from credentials named `passwd.hashed-password.USER`. Fedora's unit imports root's alone, so the confext needs
   a drop-in for `systemd-sysusers.service` with `ImportCredential=passwd.hashed-password.*`.

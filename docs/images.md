@@ -203,6 +203,19 @@ themselves.
 The update that brings this to a machine is not counted, nor is an image from before it. A bad shim, systemd-boot or microcode add-on
 is not undone either: both images start through them.
 
+## Conflicting boot types
+
+novatron's published images start from a UKI. An older machine, or one that runs an image without a UKI, starts from a separate
+kernel & initramfs, & bootc [cannot go from one to the other yet](https://github.com/bootc-dev/bootc/issues/2556). `bootc switch`
+downloads the image, then stops with `Conflicting boot types`. From then on every bootc command does, after a restart too, so **the
+machine gets no more updates**. It still starts the system it had.
+
+| To | |
+|---|---|
+| keep that system, & have bootc work again | `run0 rm -r /boot/loader/entries.staged`. The next update deletes what was downloaded |
+| move to an image with a UKI | [install the machine again](install.md). That erases the disk, so copy what you need off it first |
+| mend a machine that was moved by hand, & now starts from the UKI | delete the old system's entry, once you don't want to go back to it: `run0 sh -c "grep -l '^linux' /boot/loader/entries/*.conf"` names the file, & `run0 rm FILE` deletes it |
+
 ## Workstation
 
 The server image with a minimal GNOME, built on it & published with it. It has no applications: no terminal, browser or
@@ -216,6 +229,8 @@ Files. They come from Flatpak or sysexts.
   `/run` at boot, root-only as NetworkManager wants, unless one was changed on the machine & saved to `/var`.
 - UPower & power-profiles-daemon for the battery & power modes, BlueZ for Bluetooth, thermald for Intel CPUs' thermal
   controls (on Intel hardware only) & bolt to approve Thunderbolt devices.
+- `powerprofilesctl`, `switcherooctl`, `gdctl` & `flatpak-bisect` are left out: they need PyGObject, a Python module nothing else
+  in use here does. Settings has the power modes & displays, & an app's right-click menu can start it on the other GPU.
 - mDNS through the firewall, for finding printers, casting & `.local` names.
 - fprintd, with authselect's `with-fingerprint`: where there is a reader, enrol a finger in Settings → Users, & GDM, the
   lock screen & `run0` take it as well as the password.

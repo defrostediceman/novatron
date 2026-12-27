@@ -321,6 +321,8 @@ test-uki name cert confext="" confext_cert="":
     check "systemd-tpm2-setup ran & may write the TPM measure log" bash -c 'systemctl is-active -q systemd-tpm2-setup && ! journalctl -b --no-pager -o cat _TRANSPORT=audit + _TRANSPORT=kernel | grep "avc:  denied.*tpm2-measure.log"'
     if [[ -n $CONFEXT ]]; then
         check "the machine's confext merged in the initramfs" bash -c 'journalctl -b -o cat -u systemd-confext-sysroot.service | grep -q "^Finished" && systemd-confext status | grep -q "${0%.raw}"' "$CONFEXT"
+        # the bind shows /etc without the confext over it
+        check "its machine ID is the same without the confext" bash -c 'mount --bind /sysroot /mnt && cmp /etc/machine-id /mnt/state/deploy/*/etc/machine-id; rc=$?; umount /mnt; exit $rc'
         check "its user exists, with the password from its credential" bash -c 'getent passwd confuser && [ "$(getent shadow confuser | cut -d: -f2)" = "$(cat /etc/credstore/passwd.hashed-password.confuser)" ]'
     fi
     EOF
@@ -995,8 +997,15 @@ boot name:
     read -r -d '' homebrew_at_boot << 'EOF' || true
     check "no failed units" settled
     check "the sysext merged in the initramfs" bash -c 'journalctl -b -o cat -u systemd-sysext-sysroot.service | grep -q homebrew && test -e /usr/lib/extension-release.d/extension-release.homebrew'
-    check "homebrew-setup skips the Homebrew already in place" bash -c '[ "$(systemctl show -P ConditionResult homebrew-setup)" = no ] && cd / && runuser -u linuxbrew -- git -C /home/linuxbrew/.linuxbrew/Homebrew describe --tags'
+    check "homebrew-setup leaves the Homebrew already in place" bash -c '[ "$(systemctl show -P Result homebrew-setup)" = success ] && ! journalctl -b -o cat -u homebrew-setup | grep "^Homebrew .* is in " && cd / && runuser -u linuxbrew -- git -C /home/linuxbrew/.linuxbrew/Homebrew describe --tags'
     check "brew & what it installed still run" bash -c 'runuser -l tester -c "brew --version && hello" | grep -qx "Hello, world!"'
+    # as on a machine that had Homebrew before: a login user's, & no linuxbrew
+    systemd-sysext unmerge && userdel linuxbrew
+    systemd-tmpfiles --create - <<< 'Z /var/home/linuxbrew - tester tester -'
+    check "with a login user's Homebrew there already, a merge makes linuxbrew" bash -c 'systemd-sysext refresh && id linuxbrew'
+    check "& gives it all of that Homebrew" bash -c '[ "$(find /var/home/linuxbrew -printf "%u\n" | sort -u | tee /dev/stderr)" = linuxbrew ]'
+    check "so brew can change it" bash -c 'cd / && /usr/bin/brew uninstall hello'
+    check "no failed units after" settled
     EOF
 
     name="{{ name }}" port=${PORT:-2222} web=${WEB_PORT:-9092}
