@@ -36,7 +36,7 @@ The minimal Fedora bootc system, changed in these ways:
     a changed rule with `check = "systemctl reload-or-restart novatron-firewall"`. Forwarded & outbound traffic are left
     alone, for containers, VMs & routers;
   - sysctls (`/usr/lib/sysctl.d/60-novatron-hardening.conf`): kernel pointers & `dmesg` hidden, no unprivileged BPF or
-    perf, no SysRq or kexec, stricter `ptrace` & FIFO/file protections, io_uring for root only, more mmap randomness (where the kernel allows it),
+    perf, no SysRq or kexec, stricter `ptrace` & FIFO/file protections, no io_uring, which also makes QEMU's guests hang now & then, more mmap randomness (where the kernel allows it),
     no ICMP redirects or source routing, martians logged. A router overrides the redirect lines in `/etc/sysctl.d`;
   - rare network protocols, FireWire, rare filesystems & test drivers never load
     (`/usr/lib/modprobe.d/60-novatron-blacklist.conf`; a machine replaces it with its own of that name);
