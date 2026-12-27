@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       skip: ${{ steps.scope.outputs.skip }}
@@ -41,7 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: amd64, runner: ubuntu-latest}
           - {arch: arm64, runner: ubuntu-24.04-arm}
     runs-on: ${{ matrix.runner }}
     # Holds the signing key & only works on main, so a pull request never sees it.
@@ -130,14 +130,14 @@ jobs:
   ci:
     if: always()
     needs: [lint, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: ${{ needs.lint.result == 'success' && needs.build.result == (needs.lint.outputs.skip && 'skipped' || 'success') }}
   publish:
     needs: [ci]
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     environment: publish
     timeout-minutes: 20
     permissions:
