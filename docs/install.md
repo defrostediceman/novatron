@@ -42,11 +42,12 @@ For a virtual machine, or to copy to a disk with `dd`. Make the file first, so t
 
 `novatron-provision` on its own lists the options. `--machine FILE` reads them from a file: the same options, one to a line, without
 their `--`. A line that starts with `#` is a comment. Values have no quotes. `--machine` goes before the other options: those win, or
-add to the ones that may be repeated.
+add to the ones that may be repeated. For example, `novatron-provision install /dev/DISK --machine FILE`, with this file:
 
 ```
 # paths are from the folder you run it in
 hostname NAME
+# only for a disk image
 size 32G
 confext NAME.raw
 var-tree var
@@ -59,7 +60,7 @@ ssh-key-file keys
 file /etc/credstore/foo=foo:0600
 
 # these two are not for a disk image
-seal stowah.registry=/run/secret/registry
+seal stowah.registry=registry
 bootc-arg --wipe
 ```
 

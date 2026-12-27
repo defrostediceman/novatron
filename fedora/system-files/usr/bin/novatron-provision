@@ -31,7 +31,8 @@ novatron-provision install DEVICE [OPTION]... [-- BOOTC-INSTALL-OPTION...]   (on
   --var-tree DIR              DIR's contents copied into /var, labelled, such as lib/stowah & lib/confexts
   --seal NAME=FILE            install only: FILE sealed with this machine's TPM, as the credential NAME in
                               /etc/credstore.encrypted; FILE is read & left as it is
-  --bootc-arg ARG             one of bootc's own options, for a machine file: on the command line they go after --
+  --bootc-arg ARG             one of bootc's own options, as --NAME=VALUE if it has a value, for a machine file: on
+                              the command line they go after --
 USAGE
 }
 fail() {
@@ -88,11 +89,13 @@ if [[ ${1:-} == --machine ]]; then
     [[ -n $machine ]] || fail "--machine needs a file"
     readable "$machine"
     from_file=()
-    while read -r option value || [[ -n $option ]]; do
+    # \r too, for a file with Windows line ends
+    while IFS=$' \t\r' read -r option value || [[ -n $option ]]; do
         [[ -n $option && $option != \#* ]] || continue
         [[ -n $value ]] || fail "$machine: $option needs a value"
         from_file+=("--$option" "$value")
     done < "$machine"
+    ((${#from_file[@]})) || fail "$machine is empty"
     set -- "${from_file[@]}" "${@:3}"
 fi
 while (($#)); do
@@ -142,7 +145,7 @@ else
     [[ -z $hash && ${#keys[@]} == 0 ]] || fail "a password or SSH key needs --user"
 fi
 [[ -z $hash || $hash =~ ^\$[^:[:space:]]+$ ]] || fail "the password must be a crypt hash, such as openssl passwd -6 makes"
-for k in "${keys[@]}"; do [[ $k != *[[:cntrl:]]* ]] || fail "an SSH key has a control character"; done
+for k in "${keys[@]}"; do [[ $k != *[[:cntrl:]]* && $k != [\"\']* ]] || fail "an SSH key has a quote before it or a control character"; done
 for f in "${files[@]}"; do
     # no spaces, % or control characters: they split, expand or add tmpfiles lines
     [[ $f =~ ^(/(etc|var)/[^=[:space:][:cntrl:]%]+)=([^:]+)(:([0-7]{3,4}))?$ ]] ||

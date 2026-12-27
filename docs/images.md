@@ -167,12 +167,12 @@ SELinux package asks for them. On the server `semodule`, `setsebool`, `restoreco
 |---|---|
 | see what was denied | `run0 ausearch --input-logs -m avc -ts today -i` |
 | turn it into a rule | save the same without `-i` as `denied`, & run the command below, on any computer with Podman |
-| allow it | `(allow httpd_t var_lib_t (file (write)))`, as [ours](../fedora/system-files/usr/share/selinux/packages) are written, in a `.cil` file & `run0 semodule -i NAME.cil` |
+| allow it | put the rule, such as `(allow httpd_t var_lib_t (file (write)))`, in a `.cil` file, as [ours](../fedora/system-files/usr/share/selinux/packages) are, & `run0 semodule -i NAME.cil` |
 | label a folder of your own | `(filecon "/var/srv/web(/.*)?" any (system_u object_r httpd_sys_content_t ((s0) (s0))))` in a `.cil` file, `run0 semodule -i NAME.cil` & `run0 restorecon -R /var/srv/web` |
 
 ```sh
 podman run --rm -i quay.io/fedora/fedora:45 sh -c 'dnf -yq install policycoreutils-python-utils selinux-policy-targeted >&2 &&
-    audit2allow -p /etc/selinux/targeted/policy/policy.*' < denied
+    audit2allow -C -p /etc/selinux/targeted/policy/policy.*' < denied
 ```
 
 `semodule` & `setsebool -P` (as `semanage` does) write the whole policy to the machine's `/etc`, where it stays as it is through
