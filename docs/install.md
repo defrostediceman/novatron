@@ -75,6 +75,8 @@ bootc-arg --wipe
 - The password goes in only as a hash.
 - `--confext FILE.raw` puts a signed confext in place, ready to merge at the first boot, & `--var-tree DIR`
   copies a folder into `/var`, labelled, such as what stowah fetched on a machine's previous install.
+- With a confext, the install gets its machine ID (`/etc/machine-id`) here, so it has the same one in a boot without the confext.
+  Without a confext, systemd makes one at the first boot.
 - `--seal NAME=FILE` seals a secret with the machine's TPM into `/etc/credstore.encrypted`, such as stowah's
   `stowah.registry` login. A disk image is made without that TPM, so seal it on the machine after the first boot instead.
   It is sealed without PCRs, which differ between the live system & the install: seal it again on
