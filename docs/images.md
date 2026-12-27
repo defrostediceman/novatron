@@ -17,6 +17,8 @@ The minimal Fedora bootc system, changed in these ways:
   until there is an `/etc/stowah/config.toml`. If a merge fails, the machine boots with its plain `/etc`, so keep a way in that
   does not depend on a confext. Only [signed extensions](signing.md#signed-extensions) merge.
 - It adds Podman, skopeo, jq, OpenSSH, smartmontools, the QEMU guest agent and `systemd-container`.
+- It has no Python, & a build where a package brings it back fails. The cockpit & bench sysexts bring their own, & the
+  workstation has it for GNOME. So the server has no [semanage or audit2allow](#selinux-without-semanage).
 - **Registry login:** a machine's login, sealed as the credential `stowah.registry` in `/etc/credstore.encrypted` (or
   plain in `/etc/credstore`), is what stowah uses, & also Podman's: `registry-login.service` opens it at boot, into
   root's default `/run/containers/0/auth.json`. As root or a member of `wheel` logs in, that is copied to
@@ -155,6 +157,26 @@ doesn't show them, as they have no priority & it asks for one: use its Terminal.
 `rules.d/50-novatron.rules`, & as `auditd.conf` a copy of the machine's with `write_logs = no`. Logins, denials & modules are then
 in the journal alone. Don't mask the units: without auditd the kernel's queue fills up & it logs errors, & without audit-rules the
 `check` above fails.
+
+## SELinux without semanage
+
+`semanage`, `audit2allow` & `audit2why` are Python programs, so the server doesn't have them. The workstation does, as Flatpak's
+SELinux package asks for them. On the server `semodule`, `setsebool`, `restorecon`, `matchpathcon` & `ausearch` do most of it.
+
+| To | |
+|---|---|
+| see what was denied | `run0 ausearch --input-logs -m avc -ts today -i` |
+| turn it into a rule | save the same without `-i` as `denied`, & run the command below, on any computer with Podman |
+| allow it | put the rule, such as `(allow httpd_t var_lib_t (file (write)))`, in a `.cil` file, as [ours](../fedora/system-files/usr/share/selinux/packages) are, & `run0 semodule -i NAME.cil` |
+| label a folder of your own | `(filecon "/var/srv/web(/.*)?" any (system_u object_r httpd_sys_content_t ((s0) (s0))))` in a `.cil` file, `run0 semodule -i NAME.cil` & `run0 restorecon -R /var/srv/web` |
+
+```sh
+podman run --rm -i quay.io/fedora/fedora:45 sh -c 'dnf -yq install policycoreutils-python-utils selinux-policy-targeted >&2 &&
+    audit2allow -C -p /etc/selinux/targeted/policy/policy.*' < denied
+```
+
+`semodule` & `setsebool -P` (as `semanage` does) write the whole policy to the machine's `/etc`, where it stays as it is through
+updates of the image. So what a machine needs for good is better in the image: add it to ours.
 
 ## An update that does not start
 

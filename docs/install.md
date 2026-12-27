@@ -40,32 +40,28 @@ For a virtual machine, or to copy to a disk with `dd`. Make the file first, so t
 
 ## The options in a file
 
-`novatron-provision` on its own lists the options. `--machine machine.toml` reads them from a file. Paths in it are from the file's
-own folder. It goes before the other options: those win, or add to its lists. A key it doesn't know is an error.
+`novatron-provision` on its own lists the options. `--machine FILE` reads them from a file: the same options, one to a line, without
+their `--`. A line that starts with `#` is a comment. Values have no quotes. `--machine` goes before the other options: those win, or
+add to the ones that may be repeated. For example, `novatron-provision install /dev/DISK --machine FILE`, with this file:
 
 ```
-hostname = "NAME"
-size = 32              # for a disk image, in GiB
-confext = "NAME.raw"   # or a list
-var_tree = "var"       # or a list
+# paths are from the folder you run it in
+hostname NAME
+# only for a disk image
+size 32G
+confext NAME.raw
+var-tree var
 
-[user]
-name = "you"
-uid = 1000
-groups = ["wheel"]
-password_hash_file = "hash"
-ssh_key_files = ["keys"]
+user you:1000:wheel
+password-hash-file hash
+ssh-key-file keys
 
-[[file]]
-path = "/etc/credstore/foo"
-source = "foo"
-mode = "0600"
+# PATH=SOURCE:MODE
+file /etc/credstore/foo=foo:0600
 
-[seal]                 # not for a disk image
-"stowah.registry" = "/run/secret/registry"
-
-[bootc]                # what goes after --
-args = ["--wipe"]      # not for a disk image
+# these two are not for a disk image
+seal stowah.registry=registry
+bootc-arg --wipe
 ```
 
 ## What novatron-provision does

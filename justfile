@@ -230,37 +230,31 @@ test-uki name cert confext="" confext_cert="":
     ssh-keygen -q -t ed25519 -N '' -f "$work/key"
     truncate -s 16G "$work/disk.raw"
     # the machine's user, its password & SSH key, its hostname & files, as novatron-provision gives any machine: from
-    # a machine file, its paths relative to it, & options that override it (the hostname) or add to it (a file, bootc's)
+    # a machine file, & options that override it (the hostname) or add to it (a file, bootc's)
     openssl passwd -6 -salt novatrontest provision1234 > "$work/hash"
     printf 'provisioned\n' > "$work/file"
     printf 'debugfs-off\n' > "$work/addons"
     [[ "{{ name }}" != fedora ]] || printf 'microcode\n' >> "$work/addons"
     printf '{"auths":{"registry.example":{"auth":"dGVzdDp0ZXN0"}}}' > "$work/registry"
     mkdir -p "$work/tree/lib/provision-test" && printf 'kept\n' > "$work/tree/lib/provision-test/state"
-    cat > "$work/machine.toml" << EOT
-    hostname = "overridden"
-    var_tree = "tree"
-    [user]
-    name = "provtest"
-    uid = 1101
-    groups = ["wheel"]
-    password_hash_file = "hash"
-    ssh_key_files = ["key.pub"]
-    [[file]]
-    path = "/etc/provision-test"
-    source = "file"
-    mode = "0640"
-    [bootc]
-    args = [
-        "--allow-missing-verity", "--skip-fetch-check",
-        "--target-imgref", "$repo:{{ version }}",
-    ]
+    cat > "$work/machine" << EOT
+    # the machine
+    hostname overridden
+    var-tree tree
+
+    user provtest:1101:wheel
+    password-hash-file hash
+    ssh-key-file key.pub
+    file /etc/provision-test=file:0640
+    bootc-arg --allow-missing-verity
+    bootc-arg --skip-fetch-check
+    bootc-arg --target-imgref=$repo:{{ version }}
     EOT
     ext=()
     [[ -z $confext ]] || ext=(--confext "/work/$confext")
     {{ podman }} run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
-        -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$work:/work" "${built%:*}:{{ sealed_tag }}" \
-        novatron-provision disk /work/disk.raw --machine /work/machine.toml --hostname novatron-test \
+        -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$work:/work" -w /work "${built%:*}:{{ sealed_tag }}" \
+        novatron-provision disk disk.raw --machine machine --hostname novatron-test \
         --file /etc/novatron/uki-addons=/work/addons:0644 \
         --file /etc/credstore/stowah.registry=/work/registry:0600 "${ext[@]}" -- --root-ssh-authorized-keys /work/key.pub
     [[ -O $work/disk.raw ]] || { echo "boot: bootc replaced $work/disk.raw" >&2; exit 1; }
@@ -385,6 +379,7 @@ test:
     check "the new kernel arguments & sysctls are in force" bash -c 'grep -q "proc_mem.force_override=ptrace" /proc/cmdline && [ "$(sysctl -n kernel.io_uring_disabled)" = 2 ] && [ "$(sysctl -n net.ipv4.tcp_rfc1337)" = 1 ]'
     check "timesyncd keeps the time" bash -c 'systemctl is-active systemd-timesyncd && ! rpm -q chrony'
     check "no NetworkManager, firewalld or sudo" bash -c '! rpm -q NetworkManager && ! rpm -q firewalld && ! rpm -q sudo'
+    check "no Python" bash -c '! command -v python3 && ! rpm -q python3-libs && ! compgen -G "/usr/lib*/python3*"'
     useradd -m -G wheel admin
     check "run0 asks wheel for a password" bash -c 'runuser -l admin -c "run0 --no-ask-password true" 2>&1 | grep "requires interactive authentication"'
     cat > /etc/polkit-1/rules.d/49-test.rules <<'RULE'
