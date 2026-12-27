@@ -1,12 +1,13 @@
 packages=$(cockpit-bridge --packages)
-for p in machined:machined nftables:nftables podman:podman storage:storaged system:systemd; do
+# cockpit-storaged has a Storage page too, which takes the place of ours
+for p in machined:machined nftables:nftables podman:podman 'storage:storaged?' system:systemd; do
     grep -qE "^${p%:*} .* /usr/share/cockpit/${p#*:}\$" <<< "$packages"
 done
 # the pages of cockpit-image
 compgen -G '/usr/share/cockpit/extensions/index.html*'
 compgen -G '/usr/share/cockpit/system-image/index.html*'
 # what our pages run, from the image or this sysext
-type diff find ip mkfs.ext4 mkfs.vfat nft openssl python3 systemd-nspawn systemd-vmspawn
+type diff find findmnt ip lsblk mkfs.ext4 mkfs.vfat nft openssl python3 systemd-nspawn systemd-vmspawn
 [[ -L /usr/lib/systemd/system/sockets.target.wants/cockpit.socket ]]
 # its PAM service refuses root
 grep -q 'file=/usr/share/cockpit-sysext/disallowed-users onerr=fail' /usr/lib/pam.d/cockpit
