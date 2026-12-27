@@ -17,7 +17,7 @@ version = "0.21.0" # defrostediceman/spawnah
 # Fedora's Cockpit with our pages. The second line is what those need for virtual machines: QEMU, the host's USB
 # devices, virtual TPMs & shared folders, & the third for their backups: restic, & NFS shares to keep them on
 [sysext.cockpit]
-version = "0.35.0" # defrostediceman/cockpit-machined
+version = "0.38.0" # defrostediceman/cockpit-machined
 packages = [
     "cockpit-ws", "cockpit-bridge", "cockpit-system", "cockpit-storaged", "cockpit-podman",
     "qemu-kvm-core", "qemu-device-display-virtio-vga", "qemu-device-usb-host", "swtpm-tools", "virtiofsd",
