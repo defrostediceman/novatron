@@ -1,8 +1,8 @@
 # Sysexts
 
-A sysext adds programs to `/usr` without a new image. [extendah.toml](../extendah.toml) says which there are and what each one is
-made of, and [extendah](https://github.com/defrostediceman/extendah) builds, tests, signs and publishes them. [nvidia](#nvidia)
-has a folder and an extendah.toml of its own, as it fits one kernel and is built with the image that has it.
+A sysext adds programs to `/usr` without a new image. Each is a folder in [extensions](../extensions), and
+[mkosi](https://github.com/systemd/mkosi) builds it. `just ext` calls mkosi, and tests, signs and publishes what it makes.
+[nvidia](#nvidia) is in a folder of its own, as it fits one kernel and is built with the image that has it.
 
 | Sysext | What it is for |
 |---|---|
@@ -27,8 +27,8 @@ image = "ghcr.io/defrostediceman/novatron/fedora/sysext/network:45-x86-64"
 key = "/usr/share/pki/sigstore/novatron.pub"
 ```
 
-**The tag.** `tag` at the top of extendah.toml says where all but nvidia are published. Machines read it as `45-x86-64` or
-`45-arm64`, and take what is merged here at their next update.
+**The tag.** `TAG` in [extensions/mkosi.conf](../extensions/mkosi.conf) says where all but nvidia are published. Machines read it as
+`45-x86-64` or `45-arm64`, and take what is merged here at their next update.
 
 - **Why `45` and not `main`:** most sysexts hold programs made for Fedora 45, and systemd does not merge those on another
   release. So a machine names the release it runs, and changes the tag in its configuration when it moves to the next one.
@@ -37,19 +37,20 @@ key = "/usr/share/pki/sigstore/novatron.pub"
 
 ## Add one
 
-If Fedora has it as a package, two lines in extendah.toml and a test are enough:
+If Fedora has it as a package, two small files are enough. `extensions/scan/mkosi.conf` says what is in it:
 
-```toml
-[sysext.scan]
-packages = ["nmap"]
+```ini
+[Content]
+Packages=nmap
 ```
 
-The test is `extensions/scan/test`, a bash script that runs where the sysext is merged, and fails if any command in it does. Here
+`extensions/scan/test` is a bash script that runs where the sysext is merged, and fails if any command in it does. Here
 `nmap --version` would do. `just lint` refuses a sysext that has none.
 
 Only what the packages add to `/usr` goes in. The build lists what it leaves out, such as files in `/etc`: if the program needs
-one, a machine gives it in its confext. Files of your own, or a `Containerfile`, go in the same folder as the test.
-[extendah's README](https://github.com/defrostediceman/extendah) explains every setting and file.
+one, a machine gives it in its confext. Files of your own go in `extensions/scan/mkosi.extra/usr`, and a change to a file of a
+package in `extensions/scan/patches`. [The README of actions/mkosi](https://github.com/defrostediceman/actions/tree/main/mkosi)
+explains the rest, and `man mkosi` has every setting of a `mkosi.conf`.
 
 Open a pull request, and merge it when its checks are green. Once the workflow Sysexts is green on `main` too, a machine takes it
 with this in `/etc/stowah/config.toml`:
@@ -71,9 +72,9 @@ just ext show network       # lists what is in it
 just ext each build test    # builds and tests all of them, but nvidia
 ```
 
-`just ext` fetches extendah at the commit that [sysexts.yaml](../.github/workflows/sysexts.yaml) names, so both are always the same
-version. For a newer one, change the commit there, in both places. The test's note about signing is expected: CI signs them when it
-publishes.
+`just ext` fetches the folder `mkosi` of [defrostediceman/actions](https://github.com/defrostediceman/actions) at the commit that
+[sysexts.yaml](../.github/workflows/sysexts.yaml) names, so both are always the same version. For a newer one, change the commit there,
+in both places. To try a change to that folder, name your clone: `ACTIONS=~/actions just ext build network`.
 
 `cockpit`, `homebrew` and `workstation` can also be booted in a virtual machine, which shows whether SELinux and the services
 agree. That needs KVM, QEMU and OVMF:
@@ -90,8 +91,7 @@ For workstation, the last two are `just build && just build-workstation` and
 
 ## How a change reaches the machines
 
-A pull request that touches extendah.toml or `extensions/` starts the workflow
-[Sysexts](../.github/workflows/sysexts.yaml). It builds and tests every sysext on both architectures, and boots those three on
+A pull request that touches `extensions/` starts the workflow [Sysexts](../.github/workflows/sysexts.yaml). It builds and tests every sysext on both architectures, and boots those three on
 x86-64. On `main` it then signs and publishes them. It also runs every night, for Fedora's updates. One that comes out the same
 isn't published again, so machines download only what changed. If one fails, none is published until it is fixed.
 
@@ -101,10 +101,10 @@ isn't published again, so machines download only what changed. If one fails, non
 
 ## A new release of crampon, spawnah or cockpit-machined
 
-extendah.toml has the version of each, with its project in a comment behind it:
+Its `mkosi.conf` has the version, with its project in a comment behind it:
 
-```toml
-version = "0.19.22" # defrostediceman/spawnah
+```ini
+ImageVersion=0.19.22 # defrostediceman/spawnah
 ```
 
 Renovate looks for releases every few hours. It opens a pull request with the new version, and merges it itself once every check
@@ -119,14 +119,14 @@ can also change the version yourself. The build only takes RPMs of that version,
   is published, even if that has the same fault. So put it right here too:
 - **To go back on every machine,** make a pull request with one of these, and merge it. Once Sysexts is green on `main`, the
   machines take it at their next update, or at once with `run0 stowah sync sysext.NAME`.
-  - A bad release of one of the three: put the older version in extendah.toml, and delete its comment.
-  - A bad Fedora package: name the version you want, `"dnsmasq-2.93-2.fc45"`. `dnf list --showduplicates dnsmasq` shows which
+  - A bad release of one of the three: put the older version in its `mkosi.conf`, and delete the comment.
+  - A bad Fedora package: name the version you want in its `mkosi.conf`, `dnsmasq-2.93-2.fc45`. `dnf list --showduplicates dnsmasq` shows which
     there are.
   - A bad change made here: `git revert COMMIT`.
 
 ## When the published image is behind
 
-Sysexts are built on the published images. If a build stops with `they replace packages the OS has`, a package needs something
+Sysexts are built on the published images. If a build stops with `the packages replace these of the OS`, a package needs something
 newer than the image holds. Each new Cockpit does this, about every two weeks: it needs `cockpit-ws-selinux` of its own version,
 and that is in the image. Nothing is broken, as machines keep what they have. But no sysext is published until the image has caught
 up, and new releases of the three projects wait too.
@@ -297,7 +297,7 @@ user = "linuxbrew"
 [cockpit-machined](https://github.com/defrostediceman/cockpit-machined): `cockpit-machined` (machines, containers, networkd
 & units), `cockpit-image` (the system image & its extensions) & `cockpit-nftables` (firewall).
 
-- [extendah.toml](../extendah.toml) has the version of cockpit-machined & the Fedora packages: Cockpit's own, then what those
+- [Its mkosi.conf](../extensions/cockpit/mkosi.conf) has the version of cockpit-machined & the Fedora packages: Cockpit's own, then what those
   packages need. QEMU is for vmspawn, `swtpm-tools` gives a guest a virtual TPM (`swtpm` is in the images, as its SELinux
   module needs it) & `virtiofsd` a shared folder. `restic` makes backups, & `nfsv4-client-utils` mounts the share they go to:
   NFS 4 alone, without Kerberos. Nothing checks what the release's RPMs ask for, so if a new one needs
@@ -307,10 +307,10 @@ user = "linuxbrew"
   `systemctl start cockpit.socket` once a refresh merged it. The firewall still drops 9090: a machine opens it in its confext.
 - Cockpit's PAM service is in `/usr/lib/pam.d`, & refuses root from `/usr/share/cockpit-sysext/disallowed-users`, as
   Cockpit's own scriptlet would from `/etc`. `/etc/cockpit/disallowed-users` still refuses more. It is
-  [a copy](../extensions/cockpit/usr/lib/pam.d/cockpit) of the package's with one line added, so if Fedora changes its own, change
+  [a copy](../extensions/cockpit/mkosi.extra/usr/lib/pam.d/cockpit) of the package's with one line added, so if Fedora changes its own, change
   this one too.
 - Cockpit has novatron's colours in dark mode, & light mode keeps its own. They are in
-  [branding.css](../extensions/cockpit/usr/share/cockpit-sysext/branding/branding.css): change a colour there. Cockpit looks
+  [branding.css](../extensions/cockpit/mkosi.extra/usr/share/cockpit-sysext/branding/branding.css): change a colour there. Cockpit looks
   for them in `/etc/cockpit/branding`, which the images link to that folder. Cockpit starts dark, whatever the browser prefers,
   until somebody picks light or auto in its menu. The browser remembers that.
 - Cockpit runs confined: its SELinux module (`cockpit-ws-selinux`) is in the images, as a sysext cannot load
@@ -321,7 +321,7 @@ user = "linuxbrew"
   `inet novatron`: neither flushes the ruleset or touches the other's table. A packet is dropped if either table drops it,
   so a rule on the Firewall page cannot let in what novatron's table drops, only keep out more. Ports are opened in
   `/etc/novatron/firewall.d`.
-- `qemu-bridge-helper` isn't setuid, as [extendah.toml](../extendah.toml) doesn't name it as one that may be.
+- `qemu-bridge-helper` isn't setuid, as only programs that `SETUID=` in a `mkosi.conf` names stay so.
 - To reach Cockpit from the network, a machine's confext has `/etc/novatron/firewall.d/cockpit.nft`:
 
   ```nft
@@ -334,8 +334,8 @@ This sysext is our own version of Cockpit: Fedora's packages, with our changes i
 
 | To | |
 |---|---|
-| hide a menu entry | `usr/share/cockpit/systemd/override.json` with `{"menu": {"logs": null}}` hides Logs. The names are in that page's `manifest.json` |
-| add a page | a folder in `usr/share/cockpit` with a `manifest.json` & its files: [Cockpit's guide](https://cockpit-project.org/guide/latest/packages.html) |
+| hide a menu entry | `mkosi.extra/usr/share/cockpit/systemd/override.json` with `{"menu": {"logs": null}}` hides Logs. The names are in that page's `manifest.json` |
+| add a page | a folder in `mkosi.extra/usr/share/cockpit` with a `manifest.json` & its files: [Cockpit's guide](https://cockpit-project.org/guide/latest/packages.html) |
 | change a file | a patch in `patches/`, with what it is for in its first line |
 
 To make a patch, get the file, copy it, change the copy & compare the two:
@@ -353,7 +353,7 @@ again, or delete it if Cockpit has the fix now.
 
 ## network, firmware, bench & hardware
 
-Fedora packages alone, listed in [extendah.toml](../extendah.toml).
+Fedora packages alone, listed in the `mkosi.conf` of each.
 
 - Their units are not enabled: a machine enables what it uses in its confext, with its configuration.
   irqbalance is the exception: it needs none, & starts at boot, or with `systemctl start irqbalance` after a runtime
@@ -383,8 +383,8 @@ The images have no `sudo`: `run0` does its work, with no setuid program. This is
 - **It does less than the older sudo:** sudo-rs's page [lists what differs](https://github.com/trifectatechfoundation/sudo-rs#differences-from-original-sudo).
   The man pages here are the older one's. `sudo -E` only warns, and leaves the environment out. Name what a command needs:
   `sudo --preserve-env=NAME COMMAND`, or `sudo NAME=value COMMAND`.
-- **Its setuid program** is `/usr/bin/sudo-rs`, the only one that a sysext here holds: `setuid` in [extendah.toml](../extendah.toml) names
-  it. `sudo` and `visudo` are links. Fedora's package brings the older sudo along, whose programs aren't setuid, and `su-rs`,
+- **Its setuid program** is `/usr/bin/sudo-rs`, the only one that a sysext here holds: `SETUID` in [its mkosi.conf](../extensions/sudo/mkosi.conf)
+  names it. `sudo` and `visudo` are links. Fedora's package brings the older sudo along, whose programs aren't setuid, and `su-rs`,
   which isn't either.
 - **To turn it off,** delete `[sysext.sudo]` from the machine's stowah configuration. Once that has reached the machine, delete
   `/var/lib/extensions/sudo.raw` there and reboot. Any sooner, and stowah brings it back. `run0` works with or without it.

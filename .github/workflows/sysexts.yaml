@@ -2,10 +2,10 @@ name: Sysexts
 on:
   # Not for a change to the images: a new one must be able to merge while the published one is too old for some package here
   pull_request:
-    paths: [extendah.toml, extensions/**, .github/workflows/sysexts.yaml]
+    paths: [extensions/**, .github/workflows/sysexts.yaml]
   push:
     branches: [main]
-    paths: [extendah.toml, extensions/**, .github/workflows/sysexts.yaml]
+    paths: [extensions/**, .github/workflows/sysexts.yaml]
   schedule:
     # off the hour, when GitHub is busiest & may skip a run
     - cron: "23 5 * * *" # nightly, for Fedora's updates: one that comes out the same isn't published again
@@ -25,11 +25,12 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: defrostediceman/actions/checkout@main
-      # Ubuntu's own podman is too old for heredocs in a Containerfile
+      # Ubuntu's own podman is too old for heredocs in a Containerfile. This also turns off AppArmor's rule against user
+      # namespaces, which mkosi makes in its container: without that it stops with "Operation not permitted"
       - uses: defrostediceman/actions/setup-podman@main
         with:
           version: "6"
-      - uses: defrostediceman/extendah@ee68141f47ad52a8fb785fb59ee633c873d49d83
+      - uses: defrostediceman/actions/mkosi@0000000000000000000000000000000000000000
         with:
           run: each build test
       # These are booted too. The arm64 runners have no KVM
@@ -76,6 +77,6 @@ jobs:
           umask 077
           printf '%s\n' "$EXTENSION_KEY" > keys/extension.key
           printf '%s\n' "$REGISTRY_KEY" > keys/registry.key
-      - uses: defrostediceman/extendah@ee68141f47ad52a8fb785fb59ee633c873d49d83
+      - uses: defrostediceman/actions/mkosi@0000000000000000000000000000000000000000
         with:
           run: each publish

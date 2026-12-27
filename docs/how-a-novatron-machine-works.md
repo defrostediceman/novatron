@@ -167,7 +167,7 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   `main` publishes the nvidia sysext of their kernel first, if it isn't there yet, then the sealed images (`just publish`: signed with sigstore at a
   staging tag, then moved to `45` & named by its day). It runs weekly & on every push to `main`, but for one that only changes the other
   sysexts. Each build takes the Fedora 45 base of that day.
-- **The other sysexts.** `.github/workflows/sysexts.yaml` builds what [extendah.toml](../extendah.toml) lists on the
+- **The other sysexts.** `.github/workflows/sysexts.yaml` builds the sysexts in [extensions](../extensions) on the
   published images, tests it, boots Cockpit, Homebrew & the workstation's in QEMU, & on `main` signs & publishes what came
   out different. It runs when they change & every night. So a new image doesn't wait for them, nor they for it. [Sysexts](sysexts.md)
   has how to add one, hold one or go back, & what to do when the published image is too old for one.

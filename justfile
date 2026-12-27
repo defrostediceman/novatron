@@ -16,7 +16,7 @@ podman := if `id -u` == "0" { "podman" } else { "sudo env -u XDG_RUNTIME_DIR pod
 
 # Run a command in the image of lint/Containerfile, with this folder mounted & no network
 tools := 'podman run --rm --network=none --security-opt label=disable -v "$PWD:/src" -w /src localhost/novatron-lint'
-sysext_tests := "extensions/*/test nvidia/extensions/*/test"
+sysext_scripts := "extensions/release.build extensions/*/test nvidia/extensions/*/test"
 
 [private]
 default:
@@ -31,8 +31,8 @@ _sealed name: (seal-uki name) (test-uki name "output/uki/mok.der")
 # Find mistakes in every script, the tests, the workflows & the links between pages: takes seconds
 [group('for you')]
 lint: _tools _lint-keys _lint-vm-tests
-    @{{ tools }} bash -c 'shellcheck -x -s bash $(shfmt -f .) {{ sysext_tests }}'
-    @{{ tools }} bash -c 'shfmt -d . {{ sysext_tests }} && just --fmt --check' || { echo "To fix the format: just fmt" >&2; exit 1; }
+    @{{ tools }} bash -c 'shellcheck -x -s bash $(shfmt -f .) {{ sysext_scripts }}'
+    @{{ tools }} bash -c 'shfmt -d . {{ sysext_scripts }} && just --fmt --check' || { echo "To fix the format: just fmt" >&2; exit 1; }
     @{{ tools }} actionlint .github/workflows/*
     @{{ tools }} lychee -q --offline --include-fragments README.md docs
     @echo "lint: ok"
@@ -40,7 +40,7 @@ lint: _tools _lint-keys _lint-vm-tests
 # Put every script & this file in the one format
 [group('for you')]
 fmt: _tools
-    @{{ tools }} bash -c 'shfmt -w . {{ sysext_tests }} && just --fmt'
+    @{{ tools }} bash -c 'shfmt -w . {{ sysext_scripts }} && just --fmt'
 
 # Run `just lint` before every commit, from now on
 [group('for you')]
@@ -58,8 +58,8 @@ _lint-keys:
     for copy in keys/registry.pub fedora/system-files/usr/share/pki/sigstore/novatron.pub; do
         cmp cosign.pub "$copy" || { echo "$copy must be a copy of cosign.pub" >&2; exit 1; }
     done
-    for n in $(grep -oP '^\[sysext\.\K[^]]+' extendah.toml); do
-        [[ -s extensions/$n/test ]] || { echo "there is no extensions/$n/test" >&2; exit 1; }
+    for f in extensions/*/mkosi.conf; do
+        [[ -s ${f%/*}/test ]] || { echo "there is no ${f%/*}/test" >&2; exit 1; }
     done
 
 # The scripts of the recipes that boot a VM, & the checks they hold, each as the script it becomes on the machine
@@ -883,17 +883,20 @@ test-workstation *exts:
 [no-cd]
 ext *args:
     #!/usr/bin/env bash
-    # extendah's justfile, at the commit CI uses
+    # The folder mkosi of defrostediceman/actions, at the commit CI uses. Or of the clone that ACTIONS names, to try a change to it
     set -euo pipefail
-    ref=$(grep -ohP 'defrostediceman/extendah@\K\w+' {{ quote(justfile_directory()) }}/.github/workflows/*.yaml | sort -u)
-    file={{ quote(cache_directory()) }}/extendah/$ref.just
-    # The archive, as raw.githubusercontent.com often answers 503 to GitHub's own runners
-    [[ -s $file ]] || {
-        mkdir -p "${file%/*}"
-        curl -fsSL --retry 8 "https://github.com/defrostediceman/extendah/archive/$ref.tar.gz" | tar -xzO "extendah-$ref/extendah.just" > "$file.new"
-        mv "$file.new" "$file"
-    }
-    exec {{ quote(just_executable()) }} -f "$file" -d . {{ args }}
+    from=${ACTIONS:-}
+    if [[ -z $from ]]; then
+        ref=$(grep -ohP 'defrostediceman/actions/mkosi@\K\w+' {{ quote(justfile_directory()) }}/.github/workflows/*.yaml | sort -u)
+        from={{ quote(cache_directory()) }}/actions/$ref
+        # The archive, as raw.githubusercontent.com often answers 503 to GitHub's own runners
+        [[ -d $from ]] || {
+            mkdir -p "${from%/*}" && new=$(mktemp -d "$from.XXXXXX")
+            curl -fsSL --retry 8 "https://github.com/defrostediceman/actions/archive/$ref.tar.gz" | tar -xzC "$new" --strip-components=1 "actions-$ref/mkosi"
+            mv -T "$new" "$from"
+        }
+    fi
+    exec {{ quote(just_executable()) }} -f "$from/mkosi/justfile" -d . {{ args }}
 
 # What the published nvidia sysext is made of, as a version: its files, & the certificates & key that machines trust it by
 [group('only CI')]

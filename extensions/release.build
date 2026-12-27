@@ -1,0 +1,22 @@
+#!/bin/bash
+# mkosi runs this for crampon, spawnah & cockpit, as release.conf says: unpacks the RPMs of a release of ours, ImageVersion, once rpm
+# has found our key's signature on each. What they need, such as QEMU, isn't in here: cockpit has it as packages, & spawnah uses
+# the machine's
+set -euo pipefail
+case $ARCHITECTURE in x86-64) cpu=x86_64 ;; arm64) cpu=aarch64 ;; esac
+url=https://github.com/defrostediceman/${PROJECT:-$IMAGE_ID}/releases/download/v$IMAGE_VERSION
+mkdir /tmp/rpms && cd /tmp/rpms
+curl -fsSL --retry 3 "$url/SHA256SUMS" | grep -oE "[^ ]+\.(noarch|$cpu)\.rpm$" | sed "s|^|$url/|" | xargs -n 1 curl -fsSLO --retry 3
+
+# a database of its own, so that our key is the only one it knows
+rpmkeys --dbpath /tmp/db --import "$SRCDIR/extensions/RPM-GPG-KEY-defrostediceman"
+rpmkeys --dbpath /tmp/db --define '_pkgverify_level all' --checksig ./*.rpm
+for f in *.rpm; do
+    # those of an older release are signed too
+    version=$(rpm --dbpath /tmp/db -qp --qf '%{VERSION}' "$f")
+    [[ $version == "$IMAGE_VERSION" ]] || {
+        echo "the release $IMAGE_VERSION holds $f" >&2
+        exit 1
+    }
+    rpm2cpio "$f" | cpio -idm --quiet -D "$DESTDIR"
+done

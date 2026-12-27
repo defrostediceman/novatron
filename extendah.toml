@@ -4,54 +4,10 @@ base = "ghcr.io/defrostediceman/novatron/fedora/server:45"
 registry = "ghcr.io/defrostediceman/novatron/fedora/sysext"
 tag = "45" # Fedora's release, as in both `base` lines here. Machines read it, so what is published reaches them by itself
 
-# ---- Our own projects: a version here is a release there. Renovate raises it. To hold one, delete the comment behind it ----
-
-# Builds Alpine Linux images: disks for virtual machines, & container images
-[sysext.crampon]
-version = "0.14.0" # defrostediceman/crampon
-
-# Virtual machines & containers. For machines it needs the QEMU of the cockpit sysext
-[sysext.spawnah]
-version = "0.21.0" # defrostediceman/spawnah
-
-# Fedora's Cockpit with our pages. The second line is what those need for virtual machines: QEMU, the host's USB
-# devices, virtual TPMs & shared folders, & the third for their backups: restic, & NFS shares to keep them on
-[sysext.cockpit]
-version = "0.38.0" # defrostediceman/cockpit-machined
-packages = [
-    "cockpit-ws", "cockpit-bridge", "cockpit-system", "cockpit-storaged", "cockpit-podman",
-    "qemu-kvm-core", "qemu-device-display-virtio-vga", "qemu-device-usb-host", "swtpm-tools", "virtiofsd",
-    "restic", "nfsv4-client-utils",
-]
-
-# ---- Fedora's packages ----
-
-# A hardware bench: phones & boards over USB, & SD cards through a USB-SD-Mux
-[sysext.bench]
-packages = ["android-tools", "python3-usbsdmux"]
-
-# Real hardware: the server image has no firmware
-[sysext.firmware]
-packages = ["amd-gpu-firmware", "intel-gpu-firmware", "iwlwifi-mvm-firmware", "linux-firmware", "realtek-firmware"]
-
-# Real hardware: network cards & SFP modules, PCI devices, the board & interrupts
-[sysext.hardware]
-packages = ["dmidecode", "ethtool", "irqbalance", "pciutils"]
-
-# A router's tools, & a Wi-Fi access point's or client's
-[sysext.network]
-packages = ["dnsmasq", "hostapd", "iproute-tc", "iw", "tcpdump", "wireguard-tools", "wireless-regdb", "wpa_supplicant"]
-
 # Homebrew, & the git & tar it needs
 [sysext.homebrew]
 packages = ["git-core", "tar"]
 restart = ["homebrew-setup.service"] # puts it in /home/linuxbrew when it is first merged
-
-# A real sudo, for a machine whose scripts call it: run0 takes its place on the others. The machine says who may use it, in
-# /etc/sudoers. sudo-rs is the one program that stays setuid: its package has su-rs too, which doesn't
-[sysext.sudo]
-packages = ["sudo-rs"]
-setuid = ["/usr/bin/sudo-rs"]
 
 # ---- For the workstation image alone ----
 

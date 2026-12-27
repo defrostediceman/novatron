@@ -48,7 +48,7 @@ sysexts & confexts merge only if they are disk images whose dm-verity root hash 
 trusts: the image policy is `root=signed+absent:usr=signed+absent` for sysexts and `root=signed+absent` for confexts
 (`/usr/lib/systemd/{sysext,confext}.conf.d/60-signed.conf`), in the initramfs too. A plain file system, an image with
 unsigned verity or one signed for another certificate is refused, and a refused image never merges.
-[extendah](https://github.com/defrostediceman/extendah) builds & signs them. Directories in `/var/lib/extensions` are not
+[mkosi](https://github.com/systemd/mkosi) builds them, & `just ext sign` signs them. Directories in `/var/lib/extensions` are not
 disk images, & no policy covers them.
 
 **One extension that isn't signed properly stops all the others of its kind at the next boot.** The machine still starts, but

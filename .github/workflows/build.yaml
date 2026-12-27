@@ -3,7 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths-ignore: [extendah.toml, extensions/**, .github/workflows/sysexts.yaml] # sysexts.yaml publishes those
+    paths-ignore: [extensions/**, .github/workflows/sysexts.yaml] # sysexts.yaml publishes those
   schedule:
     # off the hour, when GitHub is busiest & may skip a run
     - cron: "23 20 * * 5" # weekly, for upstream updates
@@ -33,7 +33,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if git diff --quiet HEAD^ HEAD -- . ':!README.md' ':!LICENSE' ':!docs' ':!renovate.json' \
-              ':!lint' ':!.githooks' ':!.editorconfig' ':!extendah.toml' ':!extensions' ':!.github/workflows/sysexts.yaml'; then echo "skip=true" | tee -a "$GITHUB_OUTPUT"; fi
+              ':!lint' ':!.githooks' ':!.editorconfig' ':!extensions' ':!.github/workflows/sysexts.yaml'; then echo "skip=true" | tee -a "$GITHUB_OUTPUT"; fi
   build:
     needs: lint
     if: "!needs.lint.outputs.skip"
