@@ -1,0 +1,14 @@
+#!/bin/bash
+# mkosi runs this last, on the files of this sysext alone
+set -euo pipefail
+cd "$BUILDROOT"
+
+# without this list, GNOME doesn't find the new icons
+install -m 0644 "$ARTIFACTDIR/icon-theme.cache" usr/share/icons/hicolor/
+
+# Programs find their settings in one file, compiled from the schemas of all. The OS's has its own alone, & another here would
+# keep those of a newer OS out. So these are compiled apart, & usr/lib/environment.d tells sessions where
+schemas=usr/share/workstation-sysext/glib-2.0/schemas
+mkdir -p "$schemas"
+cp usr/share/glib-2.0/schemas/* "$schemas"
+glib-compile-schemas --strict "$schemas"

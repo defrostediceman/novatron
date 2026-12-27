@@ -1,0 +1,8 @@
+# Only Firefox Beta may come from here, & never from Fedora, should it have one too
+[mozilla]
+name=Mozilla
+baseurl=https://packages.mozilla.org/rpm/firefox
+includepkgs=firefox-beta
+priority=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-mozilla

@@ -87,7 +87,7 @@ for ko in "$mods"/*/*.ko; do strip --strip-debug "$ko"; done
 EOF
 
 # nvdriver's Ada boot code, from the 580.178.04 kernel object of NVIDIA's open modules (kernel-open, MIT or GPL-2.0),
-# not of the proprietary ones (kernel/); its helpers; & the licences.
+# not of the proprietary ones (kernel/); its helper; & the licences.
 RUN <<'EOF'
 set -euo pipefail
 fw=/tree/usr/lib/firmware/nvidia doc=/tree/usr/share/doc/nvidia-sysext
@@ -96,7 +96,6 @@ python3 /src/nvdriver/tools/extract_gsp_boot_ucode.py --chip ad102 \
     --rm-object /src/nv-boot/kernel-open/nvidia/nv-kernel.o_binary --out-dir "$fw"
 for f in bootloader booter_load booter_unload scrubber; do test -s "$fw/ad102/gsp/$f-580.bin"; done
 install -Dm755 /src/nvdriver/tools/bind_dev_nodes.sh /tree/usr/libexec/nvdriver-bind-dev-nodes
-install -Dm755 /src/nvdriver/tools/patch_cdi.py /tree/usr/libexec/nvdriver-cdi-patch
 install -Dm644 /src/nv/LICENSE "$doc/LICENSE.nvidia"
 install -Dm644 /src/nvdriver/LICENSE -t "$doc/nvdriver"
 install -Dm644 /src/nvdriver/licenses/*-mit.txt -t "$doc/nvdriver"
