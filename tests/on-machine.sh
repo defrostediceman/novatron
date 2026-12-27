@@ -12,13 +12,22 @@ check() {
         fail=1
     fi
 }
-# settled: the boot is over, & no unit failed
+# settled: no unit failed, or else what each says
 settled() {
-    systemctl is-system-running --wait
     local failed
-    failed=$(systemctl --failed --no-legend --plain)
-    echo "$failed"
-    [[ -z $failed ]]
+    mapfile -t failed < <(systemctl --failed --no-legend --plain | cut -d' ' -f1)
+    [[ -n ${failed[*]} ]] || return 0
+    systemctl status --no-pager --lines=30 "${failed[@]}"
+    return 1
+}
+# soon COMMAND...: COMMAND succeeds within a minute, or else what it printed last
+soon() {
+    for _ in {1..60}; do
+        "$@" > /tmp/soon 2>&1 && return
+        sleep 1
+    done
+    cat /tmp/soon
+    return 1
 }
 # label FILE TYPE: FILE has this SELinux type
 label() { [[ $(stat -c %C "$1") == *":$2:"* ]]; }

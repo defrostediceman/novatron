@@ -13,21 +13,24 @@ run() { as root "$@"; }
 # checks TEXT: run TEXT, a list of `check` lines, on the machine
 checks() {
     printf '%s\n' "$(< tests/on-machine.sh)" "$1" 'exit "$fail"' | run bash -s || {
-        run journalctl -b -p warning --no-pager | tail -n 40
+        run journalctl -b -p warning --no-pager | grep -v 'Failed to resolve group' | tail -n 40
         exit 1
     }
 }
 
-# up [BOOT]: wait until the machine answers over SSH, in another boot than BOOT, an id of boot_id's
+# up [BOOT]: wait until the machine has booted, in another boot than BOOT, an id of boot_id's. SSH answers before that, while
+# units still start
 up() {
-    local now
-    for _ in {1..90}; do
-        now=$(boot_id 2> /dev/null) && [[ $now != "${1:-}" ]] && return
+    local now end=$((SECONDS + 300))
+    while ((SECONDS < end)); do
+        now=$(boot_id 2> /dev/null) && [[ $now != "${1:-}" ]] &&
+            [[ $(run systemctl is-system-running) == @(running|degraded) ]] && return
         kill -0 "$vm" 2> /dev/null || break
         sleep 2
     done
     tail -n 60 "$work/console"
-    echo "boot: no SSH after three minutes, or QEMU stopped: the end of the machine's console is above" >&2
+    echo "boot: the machine did not boot in five minutes, or QEMU stopped. Above is the end of its console, below what still starts" >&2
+    run systemctl list-jobs --no-pager
     exit 1
 }
 boot_id() { run cat /proc/sys/kernel/random/boot_id; }
