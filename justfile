@@ -300,7 +300,7 @@ test-uki name cert confext="" confext_cert="":
     check "the UKI's stub started it, from systemd-boot" bash -c 'v=/sys/firmware/efi/efivars; tr -d "\\0" < $v/StubInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f | tee /dev/stderr | grep -aq systemd-stub && echo && tr -d "\\0" < $v/LoaderInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f | tee /dev/stderr | grep -aq systemd-boot'
     check "it follows the sealed tag" bash -c 'bootc status --format=json | tee /dev/stderr | grep -qF "\"$0\"" ' "$TARGET"
     check "shim starts the MOK's systemd-boot" bash -c 'f=$(bootctl --print-esp-path)/EFI/BOOT; cmp /usr/lib/shim/shimx64.efi $f/BOOTX64.EFI && cmp /usr/lib/shim/systemd-bootx64.efi $f/grubx64.efi'
-    [[ $NAME != workstation ]] || check "GDM shows its greeter" pgrep -x gnome-shell
+    [[ $NAME != workstation ]] || check "GDM shows its greeter" soon pgrep -x gnome-shell
     check "the provisioned hostname" bash -c '[ "$(hostname)" = novatron-test ]'
     check "the provisioned user, in wheel, with its password" bash -c 'id provtest | grep -q wheel && [ "$(getent shadow provtest | cut -d: -f2)" = "$0" ]' "$HASH"
     check "its home & SSH key, owned & labelled" bash -c 'stat -c "%U %a %C" /var/home/provtest/.ssh/authorized_keys | tee /dev/stderr | grep -qE "^provtest 600 .*:ssh_home_t:"'
@@ -426,10 +426,11 @@ test:
     check "no core dumps are kept" bash -c 'systemd-analyze cat-config systemd/coredump.conf | grep -qx "Storage=none"'
     check "auditd runs, & every rule is loaded" bash -c 'systemctl is-active auditd && [ "$(systemctl show -P Result audit-rules)" = success ] && [ "$(auditctl -l | wc -l)" = "$(cat /etc/audit/rules.d/*.rules | grep -c "^-a")" ]'
     # audited KEY COMMAND: what COMMAND does is recorded under KEY
+    recorded() { ausearch --input-logs -ts "$2" -k "$1" -i | grep 'type=SYSCALL.*success=yes'; }
     audited() {
         local since
         since=$(date +%T)
-        bash -c "$2" && sleep 1 && ausearch --input-logs -ts "$since" -k "$1" -i | grep 'type=SYSCALL.*success=yes'
+        bash -c "$2" && soon recorded "$1" "$since"
     }
     check "it records a new user" audited users "useradd audited"
     check "& an SSH key" audited ssh-keys "echo '# key' >> /var/home/tester/.ssh/authorized_keys"
@@ -479,7 +480,7 @@ test:
     check "sshd & passwd keep their labels" bash -c 'stat -c %C /etc/passwd /etc/shadow | tr "\n" " " | grep "passwd_file_t.*shadow_t"'
     check "its audit rule is loaded" bash -c 'auditctl -l | grep key=probe'
     systemd-confext refresh --always-refresh=yes
-    refreshed() { touch /etc/after-refresh && sleep 1 && ausearch --input-logs -ts recent -k etc -f after-refresh; }
+    refreshed() { touch /etc/after-refresh && soon ausearch --input-logs -ts recent -k etc -f after-refresh; }
     check "auditd still records changes in /etc after a refresh" refreshed
     check "changes outlive a refresh" bash -c 'grep kept /etc/kept && id kept'
     unmerged() {
@@ -555,7 +556,6 @@ test:
         echo "${m:- nothing}"
     }
     initrd() { journalctl -b -o cat -u "systemd-$1-sysroot.service" | grep -iE "fail|refus|signature|polic|merg" | tail -n 2 | tr "\n" " "; }
-    systemctl is-system-running --wait > /dev/null || true
     check "the refused image is not merged" bash -c '! test -e /usr/share/ext-test/bad-other && ! test -e /etc/bad-conf'
     want=" probe-confext" other=confext
     [[ $kind == sysext ]] || want=" probe-ext level-ok" other=sysext
