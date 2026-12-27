@@ -3,20 +3,20 @@
   "extends": ["config:recommended", ":semanticCommits"],
   "customManagers": [
     {
-      "description": "extendah.toml: a version follows the releases of the project in the comment behind it",
+      "description": "extensions/NAME/mkosi.conf: a version follows the releases of the project in the comment behind it",
       "customType": "regex",
-      "managerFilePatterns": ["/^extendah\\.toml$/"],
-      "matchStrings": ["version = \"(?<currentValue>[^\"]+)\" # (?<depName>[\\w.-]+/[\\w.-]+)"],
+      "managerFilePatterns": ["/^extensions/[^/]+/mkosi\\.conf$/"],
+      "matchStrings": ["ImageVersion=(?<currentValue>\\S+) # (?<depName>[\\w.-]+/[\\w.-]+)"],
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.+)$"
     },
     {
-      "description": "the commit of extendah in the workflows, which `just ext` takes too, follows its main branch",
+      "description": "the commit of actions/mkosi in the workflows, which `just ext` takes too, follows its main branch",
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.yaml$/"],
-      "matchStrings": ["defrostediceman/extendah@(?<currentDigest>[0-9a-f]{40})"],
-      "depNameTemplate": "defrostediceman/extendah",
-      "packageNameTemplate": "https://github.com/defrostediceman/extendah",
+      "matchStrings": ["defrostediceman/actions/mkosi@(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "defrostediceman/actions/mkosi",
+      "packageNameTemplate": "https://github.com/defrostediceman/actions",
       "currentValueTemplate": "main",
       "datasourceTemplate": "git-refs"
     }
@@ -34,7 +34,7 @@
     },
     {
       "description": "our own projects: take each release as it comes. Renovate merges it, & only once every check is green: GitHub's auto-merge would wait for the required ones alone, & the sysexts' aren't",
-      "matchFileNames": ["extendah.toml"],
+      "matchFileNames": ["extensions/*/mkosi.conf"],
       "automerge": true,
       "platformAutomerge": false,
       "assignees": ["defrostediceman"]

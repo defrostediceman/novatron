@@ -1,0 +1,16 @@
+#!/bin/bash
+# mkosi runs this once the packages are in, with the OS still underneath
+set -euo pipefail
+cd "$BUILDROOT"
+
+# GNOME Shell hides an extension whose metadata doesn't name its version, & the packages can be late with that
+shell=$(rpm --root "$BUILDROOT" -q --qf '%{VERSION}' gnome-shell)
+for m in usr/share/gnome-shell/extensions/*/metadata.json; do
+    jq -e --arg v "${shell%%.*}" '."shell-version" | index($v)' "$m" > /dev/null || {
+        json=$(jq --arg v "${shell%%.*}" '."shell-version" += [$v]' "$m") # first, as > empties the file
+        printf '%s\n' "$json" > "$m"
+    }
+done
+
+# The list of the icons of the OS & of these packages. mkosi leaves it out, as the OS has one: mkosi.finalize puts it back
+cp usr/share/icons/hicolor/icon-theme.cache "$ARTIFACTDIR"

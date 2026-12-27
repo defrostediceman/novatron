@@ -5,7 +5,7 @@
 # as USER COMMAND: run COMMAND on the machine
 as() {
     ssh -i "$work/key" -p "$port" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 \
-        -o ServerAliveInterval=2 -o ServerAliveCountMax=3 -o LogLevel=ERROR \
+        -o ServerAliveInterval=2 -o ServerAliveCountMax=15 -o LogLevel=ERROR \
         -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$1@127.0.0.1" "${@:2}"
 }
 run() { as root "$@"; }

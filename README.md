@@ -88,7 +88,7 @@ gh run view ID --log-failed | grep -B6 '##\[error\]'   # the reason is just abov
 gh workflow run sysexts.yaml                           # start it again
 ```
 
-- `they replace packages the OS has`: [the published image is behind](docs/sysexts.md#when-the-published-image-is-behind).
+- `the packages replace these of the OS`: [the published image is behind](docs/sysexts.md#when-the-published-image-is-behind).
 - `curl: (22)`, or a timeout: somebody else's server. Start it again.
 - `FAIL`, and a sentence: a test. See [A test failed?](#working-on-novatron)
 
@@ -114,9 +114,9 @@ Everything else runs in containers. `just` lists every command.
 - **How a change gets out.** A pull request must pass `lint` and `ci`, which says that all it needed has passed. Look at the
   [sysexts' checks](docs/sysexts.md#how-a-change-reaches-the-machines) yourself. Once it is merged, `main` builds and tests it all
   again, signs it, and moves the tag `45` to it. The machines take it at their next update.
-- **Versions are pinned:** the lint tools, GitHub's actions, extendah, and the projects in [extendah.toml](extendah.toml).
-  [Renovate](renovate.json) opens a pull request when there is a newer one, and merges a new version in extendah.toml by itself once
-  every check is green. Fedora is not pinned: each build takes that day's Fedora 45. Three you raise by hand, as a commit or
+- **Versions are pinned:** the lint tools, GitHub's actions, the folder that builds the sysexts, and our own projects in
+  `extensions/`. [Renovate](renovate.json) opens a pull request when there is a newer one, and merges a new version of a project by
+  itself once every check is green. Fedora is not pinned: each build takes that day's Fedora 45. Three you raise by hand, as a commit or
   checksums go with each: stowah in [fedora/Containerfile](fedora/Containerfile), Homebrew in
   [its Containerfile](extensions/homebrew/Containerfile) and [NVIDIA's driver](docs/sysexts.md#change-it).
 

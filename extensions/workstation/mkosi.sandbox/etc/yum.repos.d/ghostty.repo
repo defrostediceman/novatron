@@ -1,0 +1,8 @@
+# Only Ghostty may come from here, & never from Fedora, should it have one too
+[ghostty]
+name=Ghostty, from the COPR scottames/ghostty
+baseurl=https://download.copr.fedorainfracloud.org/results/scottames/ghostty/fedora-$releasever-$basearch/
+includepkgs=ghostty
+priority=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ghostty
