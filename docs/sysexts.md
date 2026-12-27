@@ -294,8 +294,8 @@ user = "linuxbrew"
 ## cockpit
 
 [Cockpit](https://cockpit-project.org) for the server & the workstation, with three packages of
-[cockpit-machined](https://github.com/defrostediceman/cockpit-machined): `cockpit-machined` (machines, containers, networkd
-& units), `cockpit-image` (the system image & its extensions) & `cockpit-nftables` (firewall).
+[cockpit-machined](https://github.com/defrostediceman/cockpit-machined): `cockpit-machined` (machines, containers, storage,
+networkd & units), `cockpit-image` (the system image & its extensions) & `cockpit-nftables` (firewall).
 
 - [Its mkosi.conf](../extensions/cockpit/mkosi.conf) has the version of cockpit-machined & the Fedora packages: Cockpit's own, then what those
   packages need. QEMU is for vmspawn, `swtpm-tools` gives a guest a virtual TPM (`swtpm` is in the images, as its SELinux
@@ -317,6 +317,10 @@ user = "linuxbrew"
   policy, & each session moves into its user's SELinux context.
   `cockpit-selinux` is left out too: it needs setroubleshoot, with its configuration in `/etc`, which the images do not
   have. NetworkManager's page is left out: the server uses networkd, which the machined page manages.
+- The Storage page is cockpit-machined's too: it shows the disks, what is on them & how full they are, & changes nothing.
+  `fdisk`, `mkfs.ext4` & a mount unit set up a new disk. Fedora's page, `cockpit-storaged`, can do that itself: add it to the
+  packages, & ours hides. Without it the server's Overview page doesn't warn of a failing disk, as that needs UDisks:
+  `journalctl -u smartd` & `novatron-audit` do. For software RAID, add `mdadm` to the packages.
 - `cockpit-nftables` keeps its rules in a table of its own, `inet cockpit_nftables`, & novatron's firewall in
   `inet novatron`: neither flushes the ruleset or touches the other's table. A packet is dropped if either table drops it,
   so a rule on the Firewall page cannot let in what novatron's table drops, only keep out more. Ports are opened in
