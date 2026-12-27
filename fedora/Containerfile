@@ -60,11 +60,13 @@ COPY --from=builder /shim/ /
 RUN <<'EOF'
 set -euo pipefail
 dnf -y upgrade bootc
-# python3 reads novatron-provision's machine files
 dnf -y install --setopt=install_weak_deps=False \
     audit cockpit-ws-selinux dracut e2fsprogs efibootmgr hostname iproute jq less mokutil nftables openssh-server podman \
-    policycoreutils polkit python3 qemu-guest-agent selinux-policy-targeted skopeo smartmontools swtpm-selinux \
+    policycoreutils polkit qemu-guest-agent selinux-policy-targeted skopeo smartmontools swtpm-selinux \
     systemd-boot-unsigned systemd-container systemd-networkd systemd-resolved tzdata util-linux vim-minimal zram-generator
+# swtpm-selinux & smartmontools-selinux ask for semanage & audit2allow while they install, but never run them. All of the
+# image's Python goes with them
+dnf -y remove policycoreutils-python-utils
 dnf clean all
 # Cockpit's & swtpm's SELinux policy, for the cockpit sysext, which cannot load a module itself
 modules=$(semodule -l)
@@ -88,7 +90,7 @@ rm /tmp/policy.json
 kver=$(ls /usr/lib/modules)
 dracut --force --no-hostonly --kver "$kver" "/usr/lib/modules/$kver/initramfs.img"
 
-for p in bootupd grub2-common shim-x64 shim-aa64; do
+for p in bootupd grub2-common shim-x64 shim-aa64 python3-libs; do
     if rpm -q --quiet "$p"; then echo "$p is back" >&2; exit 1; fi
 done
 

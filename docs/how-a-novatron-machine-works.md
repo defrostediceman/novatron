@@ -117,9 +117,8 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
 - **Two modes.** `novatron-provision disk OUT.raw` builds a raw disk image to `dd` onto a disk or boot in a VM.
   `novatron-provision install /dev/DISK ... -- --wipe` installs straight onto the machine's own disk, from a live USB.
   Both run in a privileged Podman container of the image itself: [Install a machine](install.md) has the command.
-- **A machine file.** `--machine machine.toml` describes the machine in one TOML file kept beside its confext:
-  `hostname`, `size`, `confext`, `var_tree`, `[user]` (`name`, `uid`, `groups`, `password_hash_file`,
-  `ssh_key_files`...), `[[file]]` entries, `[seal]` & `[bootc] args`. Command-line options override it.
+- **A machine file.** `--machine FILE` describes the machine in one file kept beside its confext: the command's own
+  options, one to a line, such as `hostname NAME`. Options on the command line override it.
 - **What it writes.** Nothing is created at install time; it writes the drop-ins systemd reads at first boot, labelled
   for SELinux: `/etc/hostname`, `sysusers.d` & `credstore/passwd.hashed-password.<user>` for the user (a hash only, no
   trailing newline), `tmpfiles.d` for the home, `authorized_keys` & each `--file`.

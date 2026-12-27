@@ -8,7 +8,7 @@
 #   podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t -v /dev:/dev \
 #       -v /var/lib/containers:/var/lib/containers -v "$PWD:/work" -w /work IMAGE novatron-provision disk x.raw ...
 # or, on the machine itself (from a live USB), install /dev/DISK, which can also seal secrets with its TPM.
-# The options can come from a machine file instead: --machine FILE, a TOML file (see docs/install.md).
+# The options can come from a machine file instead: --machine FILE (see docs/install.md).
 set -euo pipefail
 
 usage() {
@@ -16,8 +16,8 @@ usage() {
 novatron-provision disk OUT.raw [OPTION]... [-- BOOTC-INSTALL-OPTION...]
 novatron-provision install DEVICE [OPTION]... [-- BOOTC-INSTALL-OPTION...]   (on the machine; --wipe goes after --)
 
-  --machine FILE              the options below from a TOML file (see docs/install.md). It goes first: those after it
-                              override its values, & add to its lists
+  --machine FILE              the options below from a file, one to a line, without the --, such as: hostname NAME
+                              It goes first: options after it override its values, or add to those that may be repeated
   --size SIZE                 the disk's size, if OUT.raw is not there (default 16G)
   --hostname NAME
   --user NAME[:UID[:GROUP,...]]
@@ -31,6 +31,7 @@ novatron-provision install DEVICE [OPTION]... [-- BOOTC-INSTALL-OPTION...]   (on
   --var-tree DIR              DIR's contents copied into /var, labelled, such as lib/stowah & lib/confexts
   --seal NAME=FILE            install only: FILE sealed with this machine's TPM, as the credential NAME in
                               /etc/credstore.encrypted; FILE is read & left as it is
+  --bootc-arg ARG             one of bootc's own options, for a machine file: on the command line they go after --
 USAGE
 }
 fail() {
@@ -81,83 +82,17 @@ key_file() {
     mapfile -t -O "${#keys[@]}" keys < <(grep -v '^[[:space:]]*\(#\|$\)' "$1" || true)
 }
 
-# A machine file as the options above, one to a line. Paths in it are from its own folder
-machine_options() {
-    python3 - "$1" << 'PY'
-import os
-import sys
-import tomllib
-
-file = sys.argv[1]
-options = []
-
-
-def add(option, value):
-    options.extend([option, str(value)])
-
-
-def path(name):
-    return os.path.join(os.path.dirname(file), name)
-
-
-def many(value):
-    return value if isinstance(value, list) else [value]
-
-
-try:
-    with open(file, "rb") as f:
-        machine = tomllib.load(f)
-    # each key is taken out as it is read, so what is left is unknown
-    user = machine.pop("user", {})
-    bootc = machine.pop("bootc", {})
-    unknown = [machine, user, bootc]
-
-    if "hostname" in machine:
-        add("--hostname", machine.pop("hostname"))
-    if "size" in machine:
-        size = machine.pop("size")
-        add("--size", size if isinstance(size, str) else f"{size}G")
-    for name in many(machine.pop("confext", [])):
-        add("--confext", path(name))
-    for name in many(machine.pop("var_tree", [])):
-        add("--var-tree", path(name))
-    if user:
-        groups = ",".join(many(user.pop("groups", [])))
-        add("--user", f"{user.pop('name')}:{user.pop('uid', '')}:{groups}")
-    if "password_hash_file" in user:
-        add("--password-hash-file", path(user.pop("password_hash_file")))
-    for key in many(user.pop("ssh_keys", [])):
-        add("--ssh-key", key)
-    for name in many(user.pop("ssh_key_files", [])):
-        add("--ssh-key-file", path(name))
-    for entry in machine.pop("file", []):
-        mode = entry.pop("mode", "0644")
-        if not isinstance(mode, str):
-            sys.exit(f'{file}: a mode needs quotes, such as "0640"')
-        add("--file", f"{entry.pop('path')}={path(entry.pop('source'))}:{mode}")
-        unknown.append(entry)
-    for name, source in machine.pop("seal", {}).items():
-        add("--seal", f"{name}={path(source)}")
-    for arg in many(bootc.pop("args", [])):
-        add("--bootc-arg", arg)
-except KeyError as e:
-    sys.exit(f"{file}: {e} is missing")
-except (tomllib.TOMLDecodeError, AttributeError, TypeError) as e:
-    sys.exit(f"{file}: {e}")
-
-unknown = [key for table in unknown for key in table]
-if unknown:
-    sys.exit(f"{file}: unknown: {', '.join(unknown)}")
-print("\n".join(options))
-PY
-}
-
+# a machine file holds the same options, one to a line, without their --
 if [[ ${1:-} == --machine ]]; then
-    [[ -n ${2:-} ]] || fail "--machine needs a file"
-    readable "$2"
-    options=$(machine_options "$2")
-    [[ -n $options ]] || fail "$2 is empty"
-    mapfile -t from_file <<< "$options"
+    machine=${2:-}
+    [[ -n $machine ]] || fail "--machine needs a file"
+    readable "$machine"
+    from_file=()
+    while read -r option value || [[ -n $option ]]; do
+        [[ -n $option && $option != \#* ]] || continue
+        [[ -n $value ]] || fail "$machine: $option needs a value"
+        from_file+=("--$option" "$value")
+    done < "$machine"
     set -- "${from_file[@]}" "${@:3}"
 fi
 while (($#)); do
@@ -173,7 +108,7 @@ while (($#)); do
             ;;
         --*) (($# > 1)) || fail "$1 needs a value" ;;&
         --machine) fail "--machine goes before the other options, which override it" ;;
-        --bootc-arg) extra+=("$2") ;; # what [bootc] args in a machine file become
+        --bootc-arg) extra+=("$2") ;;
         --size) size=$2 ;;
         --hostname) hostname=$2 ;;
         --user) set_user "$2" ;;
