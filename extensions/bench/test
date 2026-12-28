@@ -1,6 +1,5 @@
 [[ $(adb version) == "Android Debug Bridge"* ]]
 [[ $(fastboot --version) == "fastboot version"* ]]
 usbsdmux --help > /dev/null
-[[ $(qemu-aarch64-static --version) == "qemu-aarch64 version "* ]]
 # F: the kernel keeps the program open, so it also runs in containers, which don't have it
-grep -q ':/usr/bin/qemu-aarch64-static:[A-Z]*F' /usr/lib/binfmt.d/qemu-aarch64-static.conf
+[[ $(uname -m) == aarch64 ]] || grep -q ':/usr/bin/qemu-aarch64-static:[A-Z]*F' /usr/lib/binfmt.d/qemu-aarch64-static.conf

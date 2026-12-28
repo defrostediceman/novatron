@@ -13,7 +13,8 @@ Type=oneshot
 ExecStartPre=systemd-sysusers /usr/lib/sysusers.d/homebrew.conf
 ExecStartPre=systemd-tmpfiles --create /usr/lib/tmpfiles.d/homebrew.conf
 # A Homebrew from before the sysext, mostly a login user's, becomes linuxbrew's. Not in tmpfiles.d, as going through every
-# file takes seconds, at every boot. "-": it refuses files with two names, such as binutils' ld, but does all the others
+# file takes seconds, at every boot. "-": it refuses files with two names, such as binutils' ld, as SELinux keeps it from
+# reading fs.protected_hardlinks, but does all the others. brew can still replace those
 ExecStartPre=-sh -c '[ -z "$(find /var/home/linuxbrew -maxdepth 2 ! -user linuxbrew)" ] || echo "Z /var/home/linuxbrew - linuxbrew linuxbrew -" | systemd-tmpfiles --create -'
 ExecStart=runuser -u linuxbrew -- /usr/libexec/homebrew-setup
 
