@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", ":semanticCommits"],
+  "extends": ["config:recommended", ":semanticCommits", ":prHourlyLimitNone"],
   "customManagers": [
     {
       "description": "extensions/NAME/mkosi.conf: a version follows the releases of the project in the comment behind it",
