@@ -238,7 +238,7 @@ if [[ -n $user ]]; then
         chcon "$(matchpathcon -n /etc/credstore)" "$etc/credstore"
         printf '%s' "$hash" | put "credstore/passwd.hashed-password.$user" 0600
     fi
-    tmpfiles+="C /var/home/$user 0700 $user $user - /etc/skel"$'\n'"Z /var/home/$user - $user $user -"$'\n'
+    tmpfiles+="C /var/home/$user 0700 $user $user - /etc/skel"$'\n'
     if ((${#keys[@]})); then
         tmpfiles+="d /var/home/$user/.ssh 0700 $user $user -"$'\n'
         tmpfiles+="f~ /var/home/$user/.ssh/authorized_keys 0600 $user $user - $(printf '%s\n' "${keys[@]}" | base64 -w0)"$'\n'
