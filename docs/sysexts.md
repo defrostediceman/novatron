@@ -386,8 +386,8 @@ Fedora packages, listed in the `mkosi.conf` of each.
 
 - Their units are not enabled: a machine enables what it uses in its confext, with its configuration.
   irqbalance & `fwupd-refresh.timer` are the exceptions: they need none, & start at boot. A machine that doesn't want one masks it
-  in its confext. After a runtime merge, without a restart:
-  `systemctl try-reload-or-restart dbus-broker polkit && systemctl start irqbalance fwupd-refresh.timer`.
+  in its confext: mask `fwupd-refresh.timer` without internet, as its service then fails about every hour. After a runtime merge,
+  without a restart: `run0 sh -c 'systemctl try-reload-or-restart dbus-broker polkit && systemctl start irqbalance fwupd-refresh.timer'`.
 - dnsmasq makes its user & lease folder as it starts, so it runs after a merge at runtime too. hostapd's sysconfig file is
   optional, so `/etc/hostapd/hostapd.conf` from a confext is enough.
 - bench's udev rules give a seat's user the devices; a machine driving them over SSH or from a service adds a group in its
@@ -413,11 +413,19 @@ run0 fwupdmgr update        # installs it. It asks first
 - **Nothing installs by itself.** `fwupd-refresh.timer` only fetches the list of updates. A person types the last command. Over SSH it needs
   `run0`. At the machine's own screen & keyboard, `fwupdmgr` installs signed firmware for any logged-in user, without a password.
 - **It restarts the machine.** Most updates are applied as it starts, & `update` offers to restart it at once. Firmware of the board
-  can take some minutes: don't turn it off meanwhile.
+  can take some minutes: don't turn it off meanwhile. The next `fwupdmgr` then asks if it may send a report to LVFS: Enter means yes,
+  so type `n` if you don't want that.
 - **With Secure Boot** the firmware starts shim, & shim starts fwupd's own program, which Fedora signed. fwupd puts both on the boot
   partition, in `EFI/systemd`, & takes shim from the image. If the firmware refuses the update, the machine starts as before.
-- **Secrets sealed to PCR 7**, such as the [registry login](signing.md), don't unlock after an update of the list of refused programs,
-  called *UEFI dbx*, as it is a part of Secure Boot. Keep a copy before (`systemd-creds decrypt`), & seal it again after the restart.
+- **Secrets sealed to PCR 7**, such as the [registry login](images.md), don't unlock after an update of the list of refused programs,
+  called *UEFI dbx*, as it is a part of Secure Boot. Keep a copy before, that only root can read, & after the restart
+  [seal it again](signing.md), which deletes the copy here:
+
+  ```sh
+  run0 sh -c 'umask 077; systemd-creds decrypt /etc/credstore.encrypted/stowah.registry /root/copy'
+  run0 sh -c 'systemd-creds encrypt --with-key=tpm2-with-public-key --tpm2-pcrs=7 --name=stowah.registry /root/copy /etc/credstore.encrypted/stowah.registry && rm /root/copy'
+  ```
+
 - **Its settings** & the keys it trusts are in `/usr/share/hardware-sysext`, as a sysext can't have `/etc`, so `fwupdmgr` can't
   change them. For its own, a machine's confext has a copy of that folder's content in `/etc`, &
   `/etc/systemd/system/fwupd.service.d/20-own.conf` with `[Service]` & `Environment=FWUPD_SYSCONFDIR=/etc`.
