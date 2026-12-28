@@ -344,8 +344,8 @@ networkd & units), `cockpit-image` (the system image & its extensions) & `cockpi
 - The Storage page is cockpit-machined's too: it shows the disks, what is on them & how full they are, & changes nothing.
   `fdisk`, `mkfs.ext4` & a mount unit set up a new disk. Fedora's page, `cockpit-storaged`, can do that itself: add it to the
   packages, & ours hides. The server's Overview page only warns of a failing disk if there is UDisks, which the sysext
-  [`hardware`](#network-firmware-bench--hardware) has: without it, `journalctl -u smartd` & `novatron-audit` do. `mdadm`, for software RAID, is in
-  `hardware` too.
+  [`hardware`](#network-firmware-bench--hardware) has: without it, `journalctl -u smartd` & `novatron-audit` do. `mdadm`, for
+  software RAID, is in `hardware` too.
 - `cockpit-nftables` keeps its rules in a table of its own, `inet cockpit_nftables`, & novatron's firewall in
   `inet novatron`: neither flushes the ruleset or touches the other's table. A packet is dropped if either table drops it,
   so a rule on the Firewall page cannot let in what novatron's table drops, only keep out more. Ports are opened in
@@ -385,8 +385,9 @@ again, or delete it if Cockpit has the fix now.
 Fedora packages, listed in the `mkosi.conf` of each.
 
 - Their units are not enabled: a machine enables what it uses in its confext, with its configuration.
-  irqbalance & `fwupd-refresh.timer` are the exceptions: they need none, & start at boot, or with
-  `systemctl start irqbalance fwupd-refresh.timer` after a runtime merge. A machine that doesn't want one masks it in its confext.
+  irqbalance & `fwupd-refresh.timer` are the exceptions: they need none, & start at boot. A machine that doesn't want one masks it
+  in its confext. After a runtime merge, without a restart:
+  `systemctl try-reload-or-restart dbus-broker polkit && systemctl start irqbalance fwupd-refresh.timer`.
 - dnsmasq makes its user & lease folder as it starts, so it runs after a merge at runtime too. hostapd's sysconfig file is
   optional, so `/etc/hostapd/hostapd.conf` from a confext is enough.
 - bench's udev rules give a seat's user the devices; a machine driving them over SSH or from a service adds a group in its
@@ -394,8 +395,8 @@ Fedora packages, listed in the `mkosi.conf` of each.
 - bench runs arm64 programs through QEMU on x86-64, so `podman run --arch arm64` works there.
 - Firmware in a sysext reaches the kernel once it merges, which is in the initramfs on a sealed image, so a driver that
   loads before then finds none.
-- hardware has `mdadm`, as UDisks needs it. So disks that hold a software RAID become an array at boot. Its weekly check & its
-  monitor do nothing until a machine has `/etc/sysconfig/raid-check` & `/etc/mdadm.conf`.
+- hardware has `mdadm`, as UDisks needs it, but assembles no RAID by itself. A machine with one does it in a unit of its confext, with
+  `mdadm --assemble --scan`.
 
 ### Firmware updates
 
@@ -409,11 +410,14 @@ run0 fwupdmgr get-updates   # what is newer
 run0 fwupdmgr update        # installs it. It asks first
 ```
 
-- **Nothing installs by itself.** `fwupd-refresh.timer` only fetches the list of updates. A person types the last command.
+- **Nothing installs by itself.** `fwupd-refresh.timer` only fetches the list of updates. A person types the last command. Over SSH it needs
+  `run0`. At the machine's own screen & keyboard, `fwupdmgr` installs signed firmware for any logged-in user, without a password.
 - **It restarts the machine.** Most updates are applied as it starts, & `update` offers to restart it at once. Firmware of the board
   can take some minutes: don't turn it off meanwhile.
 - **With Secure Boot** the firmware starts shim, & shim starts fwupd's own program, which Fedora signed. fwupd puts both on the boot
   partition, in `EFI/systemd`, & takes shim from the image. If the firmware refuses the update, the machine starts as before.
+- **Secrets sealed to PCR 7**, such as the [registry login](signing.md), don't unlock after an update of the list of refused programs,
+  called *UEFI dbx*, as it is a part of Secure Boot. Keep a copy before (`systemd-creds decrypt`), & seal it again after the restart.
 - **Its settings** & the keys it trusts are in `/usr/share/hardware-sysext`, as a sysext can't have `/etc`, so `fwupdmgr` can't
   change them. For its own, a machine's confext has a copy of that folder's content in `/etc`, &
   `/etc/systemd/system/fwupd.service.d/20-own.conf` with `[Service]` & `Environment=FWUPD_SYSCONFDIR=/etc`.

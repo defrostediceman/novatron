@@ -6,7 +6,12 @@ test -s /usr/lib/systemd/system/irqbalance.service
 test -L /usr/lib/systemd/system/multi-user.target.wants/irqbalance.service
 [[ $(fwupdmgr --help) == *get-updates* ]]
 # not run here, as it would look for devices of the computer that runs this test
-[[ $(ldd /usr/libexec/fwupd/fwupd /usr/libexec/udisks2/udisksd) != *"not found"* ]]
+for f in /usr/libexec/fwupd/fwupd /usr/libexec/udisks2/udisksd; do
+    libs=$(ldd "$f")
+    [[ $libs != *"not found"* ]]
+done
+# no RAID assembles by itself
+test ! -e /usr/lib/udev/rules.d/64-md-raid-assembly.rules
 test -L /usr/lib/systemd/system/timers.target.wants/fwupd-refresh.timer
 # what it starts an update with: shim, which is the image's, & its own program
 for f in /usr/libexec/fwupd/efi/{shim,fwupd}*.efi.signed; do test -s "$f"; done
