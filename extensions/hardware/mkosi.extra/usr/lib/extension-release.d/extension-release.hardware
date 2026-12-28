@@ -1,0 +1,1 @@
+EXTENSION_RELOAD_OR_RESTART_UNITS=dbus-broker.service polkit.service

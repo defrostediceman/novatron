@@ -268,7 +268,8 @@ Files. They come from Flatpak or sysexts.
   certificate, so it works with Secure Boot on & no MOK. UDisks finds the boot partition for it. fwupd keeps its own
   defaults (shim for Secure Boot), so there is no `/etc/fwupd` change: fwupd reads config from `/etc` only.
   fwupd copies shim only when it differs, so after an OS rollback it may put the older image's shim there; the worst
-  case is a capsule update that fails.
+  case is a capsule update that fails. The server has no fwupd: on a physical one it comes with the sysext
+  [hardware](sysexts.md#firmware-updates).
 - **GNOME defaults**, from `/usr/share/glib-2.0/schemas/zz0-novatron.gschema.override`, none locked: tap to click &
   no touchpad while typing, Night Light on its automatic schedule, new windows centred, minimise & maximise buttons, the
   battery percentage, Adwaita Sans, no window opened for inserted media, & old temporary & trash files removed. A

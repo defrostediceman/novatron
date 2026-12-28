@@ -14,7 +14,7 @@ A sysext adds programs to `/usr` without a new image. Each is a folder in [exten
 | `spawnah` | [virtual machines and containers](https://github.com/defrostediceman/spawnah). For machines it needs the `cockpit` sysext too, which has QEMU: `spawnah check` says what is missing |
 | [`network`](#network-firmware-bench--hardware) | a router, a WireGuard tunnel, a Wi-Fi client or access point |
 | [`firmware`](#network-firmware-bench--hardware) | a machine on real hardware: the server image has no firmware |
-| [`hardware`](#network-firmware-bench--hardware) | a machine on real hardware: its network cards, PCI devices, board and interrupts |
+| [`hardware`](#network-firmware-bench--hardware) | a machine on real hardware: its network cards, PCI devices, board and interrupts, and [firmware updates](#firmware-updates) |
 | [`bench`](#network-firmware-bench--hardware) | a hardware bench: phones and boards over USB, SD cards through a USB-SD-Mux, arm64 containers on an x86-64 machine |
 | [`sudo`](#sudo) | a real `sudo`, for a machine whose scripts call it. The others have `run0` |
 
@@ -343,8 +343,9 @@ networkd & units), `cockpit-image` (the system image & its extensions) & `cockpi
   have. NetworkManager's page is left out: the server uses networkd, which the machined page manages.
 - The Storage page is cockpit-machined's too: it shows the disks, what is on them & how full they are, & changes nothing.
   `fdisk`, `mkfs.ext4` & a mount unit set up a new disk. Fedora's page, `cockpit-storaged`, can do that itself: add it to the
-  packages, & ours hides. Without it the server's Overview page doesn't warn of a failing disk, as that needs UDisks:
-  `journalctl -u smartd` & `novatron-audit` do. For software RAID, add `mdadm` to the packages.
+  packages, & ours hides. The server's Overview page only warns of a failing disk if there is UDisks, which the sysext
+  [`hardware`](#network-firmware-bench--hardware) has: without it, `journalctl -u smartd` & `novatron-audit` do. `mdadm`, for software RAID, is in
+  `hardware` too.
 - `cockpit-nftables` keeps its rules in a table of its own, `inet cockpit_nftables`, & novatron's firewall in
   `inet novatron`: neither flushes the ruleset or touches the other's table. A packet is dropped if either table drops it,
   so a rule on the Firewall page cannot let in what novatron's table drops, only keep out more. Ports are opened in
@@ -381,11 +382,11 @@ again, or delete it if Cockpit has the fix now.
 
 ## network, firmware, bench & hardware
 
-Fedora packages alone, listed in the `mkosi.conf` of each.
+Fedora packages, listed in the `mkosi.conf` of each.
 
 - Their units are not enabled: a machine enables what it uses in its confext, with its configuration.
-  irqbalance is the exception: it needs none, & starts at boot, or with `systemctl start irqbalance` after a runtime
-  merge. A machine that doesn't want it masks it in its confext.
+  irqbalance & `fwupd-refresh.timer` are the exceptions: they need none, & start at boot, or with
+  `systemctl start irqbalance fwupd-refresh.timer` after a runtime merge. A machine that doesn't want one masks it in its confext.
 - dnsmasq makes its user & lease folder as it starts, so it runs after a merge at runtime too. hostapd's sysconfig file is
   optional, so `/etc/hostapd/hostapd.conf` from a confext is enough.
 - bench's udev rules give a seat's user the devices; a machine driving them over SSH or from a service adds a group in its
@@ -393,6 +394,30 @@ Fedora packages alone, listed in the `mkosi.conf` of each.
 - bench runs arm64 programs through QEMU on x86-64, so `podman run --arch arm64` works there.
 - Firmware in a sysext reaches the kernel once it merges, which is in the initramfs on a sealed image, so a driver that
   loads before then finds none.
+- hardware has `mdadm`, as UDisks needs it. So disks that hold a software RAID become an array at boot. Its weekly check & its
+  monitor do nothing until a machine has `/etc/sysconfig/raid-check` & `/etc/mdadm.conf`.
+
+### Firmware updates
+
+The sysext `hardware` has [fwupd](https://fwupd.org), for the firmware of a physical server: its board, its disks & the list of
+programs that Secure Boot refuses. The updates come from the [LVFS](https://fwupd.org/lvfs/devices/), where makers publish them, but not
+all do. A virtual machine doesn't need it, & the workstation image has it already.
+
+```sh
+run0 fwupdmgr get-devices   # what it found, & the version of each
+run0 fwupdmgr get-updates   # what is newer
+run0 fwupdmgr update        # installs it. It asks first
+```
+
+- **Nothing installs by itself.** `fwupd-refresh.timer` only fetches the list of updates. A person types the last command.
+- **It restarts the machine.** Most updates are applied as it starts, & `update` offers to restart it at once. Firmware of the board
+  can take some minutes: don't turn it off meanwhile.
+- **With Secure Boot** the firmware starts shim, & shim starts fwupd's own program, which Fedora signed. fwupd puts both on the boot
+  partition, in `EFI/systemd`, & takes shim from the image. If the firmware refuses the update, the machine starts as before.
+- **Its settings** & the keys it trusts are in `/usr/share/hardware-sysext`, as a sysext can't have `/etc`, so `fwupdmgr` can't
+  change them. For its own, a machine's confext has a copy of that folder's content in `/etc`, &
+  `/etc/systemd/system/fwupd.service.d/20-own.conf` with `[Service]` & `Environment=FWUPD_SYSCONFDIR=/etc`.
+- **On the workstation** it does no harm: the files are the same, but `/etc/fwupd` is no longer read.
 
 ## sudo
 
