@@ -1,0 +1,16 @@
+#!/bin/bash
+# mkosi runs this last, on the files of this sysext alone
+set -euo pipefail
+cd "$BUILDROOT"
+
+# With Secure Boot, fwupd starts its Fedora-signed EFI program through shim, which it looks for beside it. The image has it
+for f in usr/libexec/fwupd/efi/fwupd*.efi.signed; do
+    shim=shim${f#*/efi/fwupd}
+    ln -s "../../../lib/shim/${shim%.signed}" "${f%/*}/$shim"
+done
+
+# Its settings, its sources of updates & the keys it trusts are in /etc, which a sysext can't have. fwupd.service.d says where
+# they are now
+mkdir -p usr/share/hardware-sysext/pki
+cp -r etc/fwupd -t usr/share/hardware-sysext
+cp -r etc/pki/fwupd etc/pki/fwupd-metadata -t usr/share/hardware-sysext/pki
