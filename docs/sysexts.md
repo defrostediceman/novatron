@@ -15,7 +15,7 @@ A sysext adds programs to `/usr` without a new image. Each is a folder in [exten
 | [`network`](#network-firmware-bench--hardware) | a router, a WireGuard tunnel, a Wi-Fi client or access point |
 | [`firmware`](#network-firmware-bench--hardware) | a machine on real hardware: the server image has no firmware |
 | [`hardware`](#network-firmware-bench--hardware) | a machine on real hardware: its network cards, PCI devices, board and interrupts |
-| [`bench`](#network-firmware-bench--hardware) | a hardware bench: phones and boards over USB, SD cards through a USB-SD-Mux |
+| [`bench`](#network-firmware-bench--hardware) | a hardware bench: phones and boards over USB, SD cards through a USB-SD-Mux, arm64 containers on an x86-64 machine |
 | [`sudo`](#sudo) | a real `sudo`, for a machine whose scripts call it. The others have `run0` |
 
 A machine names the ones it wants in its [stowah](https://github.com/defrostediceman/stowah) configuration, and stowah keeps
@@ -292,7 +292,8 @@ come from [stowah](https://github.com/defrostediceman/stowah), not from the syse
   again: `brew update` keeps it current from then on, from GitHub. A merge or refresh at runtime restarts it
   (`EXTENSION_RESTART_UNITS`) & returns once it is done, so no reboot is needed: it makes its user & folders itself.
   stowah's brew items run after it as long as the `sysext.homebrew` item comes before them.
-  A Homebrew that is there already, from before the sysext, is kept, & becomes `linuxbrew`'s, whoever had it.
+  A Homebrew that is there already, from before the sysext, is kept, & becomes `linuxbrew`'s, whoever had it, but
+  for files with two names (hard links), which brew can still replace.
 - The prefix belongs to `linuxbrew`, a system user from `sysusers.d`, with its directories from `tmpfiles.d`.
   Homebrew lets only one user write its prefix: it runs with `umask go-w`, & git refuses a repository another user
   owns. So stowah installs as `linuxbrew`, & everyone else uses what it installs.
@@ -389,6 +390,7 @@ Fedora packages alone, listed in the `mkosi.conf` of each.
   optional, so `/etc/hostapd/hostapd.conf` from a confext is enough.
 - bench's udev rules give a seat's user the devices; a machine driving them over SSH or from a service adds a group in its
   confext. A mux plugged in before a runtime merge needs replugging, or `udevadm trigger`.
+- bench runs arm64 programs through QEMU on x86-64, so `podman run --arch arm64` works there.
 - Firmware in a sysext reaches the kernel once it merges, which is in the initramfs on a sealed image, so a driver that
   loads before then finds none.
 
