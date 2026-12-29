@@ -35,5 +35,7 @@ for first in "$efi/BOOT/BOOT${arch^^}.EFI" "$efi/systemd/systemd-boot$arch.efi";
     [[ -e $first ]] || continue
     put "$src/systemd-boot$arch.efi" "${first%/*}/grub$arch.efi" # the name shim looks for
     put "$src/mm$arch.efi" "${first%/*}/mm$arch.efi"
+    # An earlier Fedora's fallback program: shim would start its GRUB, or restart forever. It goes before shim comes.
+    [[ ! -e ${first%/*}/fb$arch.efi ]] || { rm "${first%/*}/fb$arch.efi" && sync -f "${first%/*}"; }
     put "$src/shim$arch.efi" "$first"
 done

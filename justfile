@@ -457,10 +457,11 @@ test:
     repair() {
         local f=/boot/EFI/BOOT/grubx64.efi
         echo broken > "$f"
+        echo old > /boot/EFI/BOOT/fbx64.efi
         systemctl restart shim-update
-        cmp "$f" /usr/lib/shim/systemd-bootx64.efi && cmp /boot/EFI/BOOT/BOOTX64.EFI /usr/lib/shim/shimx64.efi
+        [[ ! -e /boot/EFI/BOOT/fbx64.efi ]] && cmp "$f" /usr/lib/shim/systemd-bootx64.efi && cmp /boot/EFI/BOOT/BOOTX64.EFI /usr/lib/shim/shimx64.efi
     }
-    check "an outdated boot file is replaced" repair
+    check "an outdated boot file is replaced & a Fedora leftover removed" repair
     check "and left alone once current" bash -c 'out=$(/usr/libexec/shim-update) && [[ -z $out ]]'
     rollback() {
         local v=/boot/EFI/shim.version f=/boot/EFI/BOOT/mmx64.efi
