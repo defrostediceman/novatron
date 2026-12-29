@@ -7,6 +7,7 @@ A sysext adds programs to `/usr` without a new image. Each is a folder in [exten
 | Sysext | What it is for |
 |---|---|
 | [`workstation`](#workstation) | Files, Disks, Ghostty, Firefox Beta and GNOME extensions, for the workstation image alone |
+| [`desktop`](#desktop) | Ghostty, GNOME extensions and Stowah for Aurora Fedora Remix 45. Use instead of `workstation`, never alongside it |
 | [`nvidia`](#nvidia) | NVIDIA's driver, for one kernel of the image |
 | [`homebrew`](#homebrew) | Homebrew: command line tools that Fedora lacks |
 | [`cockpit`](#cockpit) | looking after a machine from a browser, with pages for virtual machines and the firewall, and QEMU |
@@ -268,7 +269,7 @@ The applications the [workstation](images.md#workstation) leaves out, as a sysex
 | Firefox Beta | [Mozilla's RPM repository](https://packages.mozilla.org/rpm/firefox) | `14F2 6682 D091 6CDD 81E3 7B6D 61B7 B526 D98F 0353` |
 | GNOME Extensions & the extensions AppIndicator, Background Logo, Blur my Shell, Caffeine, Dash to Dock, Just Perfection & Launch new instance, installed but not turned on | Fedora | Fedora's |
 
-- The repositories and keys of Ghostty and Firefox Beta are in [mkosi.sandbox/etc](../extensions/workstation/mkosi.sandbox/etc),
+- The repositories and keys are in [ghostty/etc](../extensions/ghostty/etc) for Ghostty and [mkosi.sandbox/etc](../extensions/workstation/mkosi.sandbox/etc) for Firefox Beta,
   & each gives only its own package. Should Fedora have one of these too, it is still taken from here. If one changes its
   key, the build fails until the new key is put there: compare its fingerprint with what the project publishes first.
 - It holds what the packages add to the workstation, & no package of the workstation's may change. It carries
@@ -281,6 +282,58 @@ The applications the [workstation](images.md#workstation) leaves out, as a sysex
   with its icons in it.
 - What the packages have in `/etc` is left out: LocalSearch's autostart file, as Files starts it over D-Bus, & Disks' warning of a
   failing disk.
+
+## desktop
+
+Part of the [workstation](#workstation)'s sysext, for [Aurora Fedora Remix](https://aurorasilicon.org) 45: Ghostty, GNOME Extensions,
+AppIndicator, Blur my Shell, Caffeine, Dash to Dock & Just Perfection. It also has [stowah](https://github.com/defrostediceman/stowah),
+which Aurora lacks. Aurora has the rest, such as Files.
+
+- **Icons:** GNOME finds them through the links in `/usr/share/pixmaps`. Aurora's list of the icons in `hicolor` doesn't have them, & a list
+  here would hide Aurora's own.
+- **Libraries:** it holds only those that Aurora doesn't have. `test` names them, & fails if a package brings another.
+
+**Install it.** Stowah does, as on other machines, but Aurora has neither stowah nor our key yet, so fetch both first:
+
+```sh
+sudo mkdir -p /etc/stowah
+sudo curl -fsSLo /etc/pki/novatron.pub https://raw.githubusercontent.com/defrostediceman/novatron/main/cosign.pub
+printf '%s\n' '[sysext.desktop]' 'image = "ghcr.io/defrostediceman/novatron/fedora/sysext/desktop:45-arm64"' 'key = "/etc/pki/novatron.pub"' | sudo tee /etc/stowah/config.toml
+curl -fsSLO https://github.com/defrostediceman/stowah/releases/latest/download/stowah
+sudo bash stowah sync sysext.desktop
+rm stowah
+```
+
+Then log out & in, & turn on the extensions you want in the app Extensions. `systemd-sysext status` lists `desktop` if it is merged, & a
+restart merges it again. From now on stowah is in the sysext, so `sudo stowah sync sysext.desktop` fetches a newer one. Nothing does that by itself.
+
+**Before `dnf`, unmerge it.** While a sysext is merged, `/usr` is read-only. `dnf` then installs, upgrades & removes nothing, & says
+`/usr is configured to be read-only`:
+
+```sh
+sudo systemd-sysext unmerge
+sudo dnf upgrade
+sudo systemd-sysext merge
+```
+
+Ghostty & the extensions are gone in between, so use another terminal, such as Ptyxis. A restart merges it too. So an update that
+installs during a restart, such as `dnf offline`, can't work while the sysext is in `/var/lib/extensions`: use the commands above.
+
+**Make Aurora check who signed it.** Stowah checks what it downloads. But at each start systemd merges any image, signed or not, unless a
+policy says otherwise. Do this before you install the sysext, or between `sudo systemd-sysext unmerge` & `sudo systemd-sysext merge`:
+
+```sh
+sudo mkdir -p /usr/lib/verity.d /etc/systemd/sysext.conf.d
+sudo curl -fsSLo /usr/lib/verity.d/novatron-ext.crt https://raw.githubusercontent.com/defrostediceman/novatron/main/fedora/system-files/usr/lib/verity.d/novatron-ext.crt
+printf '[SysExt]\nImagePolicy=root=signed+absent:usr=signed+absent\n' | sudo tee /etc/systemd/sysext.conf.d/60-signed.conf
+```
+
+- It needs both: the certificate says whom to trust, & the policy refuses all others.
+- `openssl x509 -in /usr/lib/verity.d/novatron-ext.crt -noout -fingerprint -sha256` must print
+  `D0:4A:DB:C7:4E:39:FA:C1:3E:DE:99:95:F6:4F:E3:D1:48:0D:8F:44:4C:DB:B4:30:B0:A9:19:DA:29:BE:D4:22`.
+- The policy is for every sysext of the machine. One image that isn't signed, or by another key, stops them all from merging. The
+  certificate of another key can go in the same folder.
+- systemd reads `/etc/verity.d` too, but stowah trusts only `/usr/lib/verity.d`.
 
 ## homebrew
 
