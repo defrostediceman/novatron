@@ -4,3 +4,19 @@ for extension in dash-to-dock blur-my-shell just-perfection caffeine; do
     grep -Eq "^/usr/share/gnome-shell/extensions/${extension}[^/]*/metadata.json$" /files
 done
 ! grep -E '^/usr/(bin/(firefox[^/]*|nautilus)|share/gnome-shell/extensions/(background-logo|launch-new-instance)@)' /files || exit 1
+# Aurora's own caches must stay
+! grep -E '/(icon-theme\.cache|glib-2\.0/schemas/gschemas\.compiled)$' /files | grep -v '^/usr/share/desktop-sysext/' || exit 1
+
+# GNOME finds the icon of each app. This image has an icon cache without them, as Aurora has
+[[ -e /usr/share/icons/hicolor/icon-theme.cache ]]
+icons=$(grep -E '^/usr/share/applications/[^/]+\.desktop$' /files | xargs sed -n 's/^Icon=//p')
+[[ -n $icons ]]
+# shellcheck disable=SC2086 # a list of names
+gjs -c 'imports.gi.versions.Gtk = "4.0"
+const theme = new imports.gi.Gtk.IconTheme({theme_name: "Adwaita"})
+for (const icon of ARGV) if (!theme.has_icon(icon)) throw new Error("no icon " + icon)' $icons
+
+# Aurora 45 has none of these libraries. The sysext's would hide Aurora's own, so before you add one here, look on Aurora
+# that `ls /usr/lib*/NAME*` finds nothing
+libraries=$(sed -nE 's,^/usr/lib(64)?/(lib[^/]+)\.so.*,\2,p' /files | sort | xargs)
+[[ $libraries == "libappindicator3 libdbusmenu-glib libdbusmenu-gtk3 libghostty-vt libgtk4-layer-shell libz-ng" ]]

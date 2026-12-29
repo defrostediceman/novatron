@@ -6,3 +6,8 @@ schemas=usr/share/desktop-sysext/glib-2.0/schemas
 mkdir -p "$schemas"
 cp usr/share/glib-2.0/schemas/*.xml "$schemas"
 glib-compile-schemas --strict "$schemas"
+
+# GNOME takes Aurora's cache as the whole list of what is in hicolor, & these icons aren't on it. It looks in pixmaps next,
+# which has no cache, & scales what it finds
+mkdir -p usr/share/pixmaps
+ln -srt usr/share/pixmaps usr/share/icons/hicolor/{512x512,scalable,symbolic}/apps/*
