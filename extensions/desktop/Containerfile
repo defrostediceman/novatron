@@ -1,0 +1,6 @@
+# Aurora lacks the Stowah that Novatron already ships. Take the same checked files as the build base.
+ARG BASE
+FROM ${BASE} AS workstation
+FROM scratch
+COPY --from=workstation /usr/bin/stowah /usr/bin/
+COPY --from=workstation /usr/lib/systemd/system/stowah.service /usr/lib/systemd/system/stowah.timer /usr/lib/systemd/system/

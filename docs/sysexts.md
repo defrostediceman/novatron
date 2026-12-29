@@ -7,6 +7,7 @@ A sysext adds programs to `/usr` without a new image. Each is a folder in [exten
 | Sysext | What it is for |
 |---|---|
 | [`workstation`](#workstation) | Files, Disks, Ghostty, Firefox Beta and GNOME extensions, for the workstation image alone |
+| `desktop` | Ghostty, GNOME extensions and Stowah for Aurora Fedora Remix 45. Use instead of `workstation`, never alongside it |
 | [`nvidia`](#nvidia) | NVIDIA's driver, for one kernel of the image |
 | [`homebrew`](#homebrew) | Homebrew: command line tools that Fedora lacks |
 | [`cockpit`](#cockpit) | looking after a machine from a browser, with pages for virtual machines and the firewall, and QEMU |
@@ -268,7 +269,7 @@ The applications the [workstation](images.md#workstation) leaves out, as a sysex
 | Firefox Beta | [Mozilla's RPM repository](https://packages.mozilla.org/rpm/firefox) | `14F2 6682 D091 6CDD 81E3 7B6D 61B7 B526 D98F 0353` |
 | GNOME Extensions & the extensions AppIndicator, Background Logo, Blur my Shell, Caffeine, Dash to Dock, Just Perfection & Launch new instance, installed but not turned on | Fedora | Fedora's |
 
-- The repositories and keys of Ghostty and Firefox Beta are in [mkosi.sandbox/etc](../extensions/workstation/mkosi.sandbox/etc),
+- The repositories and keys are in [ghostty/etc](../extensions/ghostty/etc) for Ghostty and [mkosi.sandbox/etc](../extensions/workstation/mkosi.sandbox/etc) for Firefox Beta,
   & each gives only its own package. Should Fedora have one of these too, it is still taken from here. If one changes its
   key, the build fails until the new key is put there: compare its fingerprint with what the project publishes first.
 - It holds what the packages add to the workstation, & no package of the workstation's may change. It carries

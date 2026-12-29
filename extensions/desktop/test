@@ -1,0 +1,6 @@
+[[ $(ghostty --version) == "Ghostty "* ]]
+for file in /usr/bin/stowah /usr/lib/systemd/system/stowah.{service,timer}; do grep -Fxq "$file" /files; done
+for extension in dash-to-dock blur-my-shell just-perfection caffeine; do
+    grep -Eq "^/usr/share/gnome-shell/extensions/${extension}[^/]*/metadata.json$" /files
+done
+! grep -E '^/usr/(bin/(firefox[^/]*|nautilus)|share/gnome-shell/extensions/(background-logo|launch-new-instance)@)' /files || exit 1
