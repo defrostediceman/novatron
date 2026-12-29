@@ -338,6 +338,7 @@ test-uki name cert confext="" confext_cert="":
     read -r -d '' second_boot << 'EOF' || true
     check "it boots again, with no failed units" settled
     check "an update is finished before /tmp goes" bash -c 'systemctl show -P After bootc-finalize-staged | grep -qw tmp.mount && ! journalctl -b | grep "ordering cycle"'
+    check "& then written to the boot partition" bash -c 'systemctl show -P ExecStopPost bootc-finalize-staged | grep -F "sync -f /boot"'
     check "a good boot that is counted keeps its image" bash -c '[ "$(/usr/lib/systemd/systemd-bless-boot status)" = good ] && ! ls /boot/loader/entries | grep -F +'
     check "the add-on's argument is on the signed command line" bash -c 'cat /proc/cmdline; grep -qw debugfs=off /proc/cmdline'
     # the stub measures microcode it takes by the add-on's file name, in UTF-16; shim logs its whole path, so not after a \
