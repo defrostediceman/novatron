@@ -293,6 +293,20 @@ which Aurora lacks. Aurora has the rest, such as Files.
   here would hide Aurora's own.
 - **Libraries:** it holds only those that Aurora doesn't have. `test` names them, & fails if a package brings another.
 
+**Install it.** Stowah does, as on other machines, but Aurora has neither stowah nor our key yet, so fetch both first:
+
+```sh
+sudo mkdir -p /etc/stowah
+sudo curl -fsSLo /etc/pki/novatron.pub https://raw.githubusercontent.com/defrostediceman/novatron/main/cosign.pub
+printf '%s\n' '[sysext.desktop]' 'image = "ghcr.io/defrostediceman/novatron/fedora/sysext/desktop:45-arm64"' 'key = "/etc/pki/novatron.pub"' | sudo tee /etc/stowah/config.toml
+curl -fsSLO https://github.com/defrostediceman/stowah/releases/latest/download/stowah
+sudo bash stowah sync sysext.desktop
+rm stowah
+```
+
+Then log out & in, & turn on the extensions you want in the app Extensions. `systemd-sysext status` lists `desktop` if it is merged, & a
+restart merges it again. From now on stowah is in the sysext, so `sudo stowah sync sysext.desktop` fetches a newer one. Nothing does that by itself.
+
 **Before `dnf`, unmerge it.** While a sysext is merged, `/usr` is read-only. `dnf` then installs, upgrades & removes nothing, & says
 `/usr is configured to be read-only`:
 
@@ -305,8 +319,8 @@ sudo systemd-sysext merge
 Ghostty & the extensions are gone in between, so use another terminal, such as Ptyxis. A restart merges it too. So an update that
 installs during a restart, such as `dnf offline`, can't work while the sysext is in `/var/lib/extensions`: use the commands above.
 
-**Make Aurora check who signed it.** By itself it doesn't: systemd merges any image, signed or not, unless a policy says otherwise.
-Do this before the first merge, or after `sudo systemd-sysext unmerge`:
+**Make Aurora check who signed it.** Stowah checks what it downloads. But at each start systemd merges any image, signed or not, unless a
+policy says otherwise. Do this before you install the sysext, or between `sudo systemd-sysext unmerge` & `sudo systemd-sysext merge`:
 
 ```sh
 sudo mkdir -p /usr/lib/verity.d /etc/systemd/sysext.conf.d
