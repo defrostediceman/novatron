@@ -16,7 +16,7 @@ gjs -c 'imports.gi.versions.Gtk = "4.0"
 const theme = new imports.gi.Gtk.IconTheme({theme_name: "Adwaita"})
 for (const icon of ARGV) if (!theme.has_icon(icon)) throw new Error("no icon " + icon)' $icons
 
-# Aurora 45 has none of these libraries. The sysext's would hide Aurora's own, so before you add one here, look on Aurora
-# that `ls /usr/lib*/NAME*` finds nothing
+# A freshly installed Aurora 45 has none of these libraries. The sysext's would hide Aurora's own, so before you add one here,
+# look there that `ls /usr/lib*/NAME*` finds nothing
 libraries=$(sed -nE 's,^/usr/lib(64)?/(lib[^/]+)\.so.*,\2,p' /files | sort | xargs)
-[[ $libraries == "libappindicator3 libdbusmenu-glib libdbusmenu-gtk3 libghostty-vt libgtk4-layer-shell libz-ng" ]]
+[[ $libraries == "libappindicator3 libdbusmenu-glib libdbusmenu-gtk3 libghostty-vt libgtk4-layer-shell" ]]
