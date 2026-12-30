@@ -157,7 +157,8 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   update. `novatron-fallback.service` tells bootc, after going back, which image is the default again.
 - **A power cut** during or right after `bootc upgrade` costs only that update: run it again. Right after `bootc rollback` it costs
   nothing. For this `/boot` stays mounted, & writes each change to its folders at once (`dirsync`, in `boot.mount.d` & `boot.automount.d`),
-  & `tmpfiles.d/boot-staged.conf` clears a half-written update at boot. Don't unmount `/boot` by hand: bootc would then mount it by itself,
+  & at boot `tmpfiles.d/boot-staged.conf` clears a half-written update & `novatron-empty-entries.service` an empty boot entry, on which
+  every bootc command fails, & what fsck keeps of a lost UKI. Don't unmount `/boot` by hand: bootc would then mount it by itself,
   without that. A `/boot` in `/etc/fstab` gets the same options, so it must be FAT.
   bootc finishes an update at the restart: it copies the machine's `/etc` for it, then puts it first. `30-sync.conf` in
   `bootc-finalize-staged.service.d` writes both out right after. If the power goes in the moment before that is done, the
@@ -176,7 +177,8 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   in QEMU with Secure Boot (`just test`, `just test-uki`, `just test-workstation`), seals them (`just seal-uki`) & on
   `main` publishes the nvidia sysext of their kernel first, if it isn't there yet, then the sealed images (`just publish`: signed with sigstore at a
   staging tag, then moved to `45` & named by its day). It runs weekly & on every push to `main`, but for one that only changes the other
-  sysexts. Each build takes the Fedora 45 base of that day.
+  sysexts. Each build takes the Fedora 45 base of that day. Beside that, `main` starts the arm64 server image once, by
+  emulation (`just test-arm64`): if that fails the run is red, but the images are published all the same.
 - **The other sysexts.** `.github/workflows/sysexts.yaml` builds the sysexts in [extensions](../extensions) on the
   published images, tests it, boots Cockpit, Homebrew & the workstation's in QEMU, & on `main` signs & publishes what came
   out different. It runs when they change & every night. So a new image doesn't wait for them, nor they for it. [Sysexts](sysexts.md)

@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2016,SC2154
 # What the tests that boot a VM share. Each sets $work, a folder with the SSH key & the console's log, $port, which reaches
-# the machine's SSH, & $vm, the process of its QEMU
+# the machine's SSH, & $vm, the process of its QEMU. $minutes is how long a boot may take, if not five
 
 # as USER COMMAND: run COMMAND on the machine
 as() {
@@ -21,7 +21,7 @@ checks() {
 # up [BOOT]: wait until the machine has booted, in another boot than BOOT, an id of boot_id's. SSH answers before that, while
 # units still start
 up() {
-    local now end=$((SECONDS + 300))
+    local now end=$((SECONDS + ${minutes:-5} * 60))
     while ((SECONDS < end)); do
         now=$(boot_id 2> /dev/null) && [[ $now != "${1:-}" ]] &&
             [[ $(run systemctl is-system-running) == @(running|degraded) ]] && return
@@ -29,7 +29,7 @@ up() {
         sleep 2
     done
     tail -n 60 "$work/console"
-    echo "boot: the machine did not boot in five minutes, or QEMU stopped. Above is the end of its console, below what still starts" >&2
+    echo "boot: the machine did not boot in ${minutes:-5} minutes, or QEMU stopped. Above is the end of its console, below what still starts" >&2
     run systemctl list-jobs --no-pager
     exit 1
 }

@@ -126,6 +126,22 @@ jobs:
         run: |
           just push workstation "$GITHUB_SHA" ${{ matrix.arch }}
           just push fedora "$GITHUB_SHA" ${{ matrix.arch }}
+  # The arm64 server just pushed, started once: slow, as those runners have no KVM. A failure turns the run red & no more, as
+  # neither ci nor publish waits for it
+  test-arm64:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: defrostediceman/actions/checkout@main
+      - uses: defrostediceman/actions/setup-podman@main
+        with:
+          version: "6"
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends ipxe-qemu qemu-efi-aarch64 qemu-system-arm >/dev/null
+          just test-arm64 "ghcr.io/defrostediceman/novatron/fedora/server:45-$GITHUB_SHA-arm64"
   # The one check main requires: whatever the change needed passed, & nothing it needed was skipped
   ci:
     if: always()

@@ -36,11 +36,17 @@ signed.
   has booted, so new microcode loads one boot after the update that brings it. NVIDIA's driver settings, such as
   keeping nouveau away, belong to the [nvidia](sysexts.md#nvidia) sysext: nouveau is not in the initramfs, & the sysext's
   `modprobe.d` is merged before the root's udev loads drivers, so they apply only where its driver does.
-- arm64 is built & its UKI checked, but only amd64 is booted in the tests: the arm64 runners have no KVM. There,
+- arm64 is built & its UKI checked, but only amd64 is booted before an image is published: the arm64 runners have no KVM. On
+  `main` the arm64 server image is started once, slowly & without Secure Boot, but nothing waits for that. On arm64,
   shim is signed only by Microsoft's 2023 certificate (see [Secure Boot](#secure-boot)).
 - The UKI is made last, by `bootc container ukify`, as it carries the image's digest, & is copied into `/boot/EFI/Linux`,
   which the digest leaves out. Anything else added after it changes the digest & the image refuses to install, so the
   MOK-signed systemd-boot goes into `/usr/lib/shim` before it. A UKI a test key signed is never published.
+- fs-verity, by which the kernel refuses a changed file, is optional in the published UKIs: there is a `?` before the digest.
+  `just strict=1 seal-uki fedora` leaves it out, so that image starts only if fs-verity guards its files. It needs bootc
+  1.17.5, as an older one skips the check once fs-verity is taken off the image's own files. It is a step with no way back by an
+  update: a machine that runs a strict image refuses one that is not, though `bootc rollback` still works. Nothing
+  published is strict yet, & an older UKI that isn't, signed by the same MOK, gets round it.
 
 ## Signed extensions
 
@@ -96,8 +102,8 @@ not know the certificate that systemd-boot is signed with, so each machine has t
 Run `shim-enrol` again if you missed the 10 seconds, or to see whether the machine is approved. If you forgot the password, first run
 `run0 mokutil --revoke-import`, which drops every waiting approval.
 
-On arm64, shim is signed only by Microsoft's 2023 certificate, so check that `mokutil --db` lists `UEFI CA 2023` before step 4. The tests
-boot amd64 only.
+On arm64, shim is signed only by Microsoft's 2023 certificate, so check that `mokutil --db` lists `UEFI CA 2023` before step 4. On arm64
+the tests start only the server, & without Secure Boot.
 
 Turned on before step 3, the machine does not boot until it is off again. The certificate is Fedora's `fedora-signer-20250530`, SHA-256
 `3aa150b943bb3311fdae126376a1592ea98e8922e0f98fe539a30f418a90ce6e`.

@@ -1,0 +1,18 @@
+# A power cut while the tries of an update are counted, in the name of its boot entry, can leave an empty entry beside the good
+# one. Every bootc command then fails until it is gone. fsck keeps what a cut leaves of a UKI as FSCK????.REC, which fills the
+# boot partition. A small one stays, as it can be a lost boot entry. tmpfiles.d can't tell either by its size
+[Unit]
+Description=Delete empty boot entries & large FSCK????.REC files
+DefaultDependencies=no
+RequiresMountsFor=/boot
+ConditionPathIsDirectory=/boot/loader/entries
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/find /boot/loader/entries -maxdepth 1 -type f -name *.conf -empty -delete
+ExecStart=/usr/bin/find /boot -maxdepth 1 -type f -name FSCK????.REC -size +1M -delete
+
+[Install]
+WantedBy=sysinit.target

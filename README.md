@@ -90,6 +90,7 @@ gh workflow run sysexts.yaml                           # start it again
 
 - `the packages replace these of the OS`: [the published image is behind](docs/sysexts.md#when-the-published-image-is-behind).
 - `curl: (22)`, or a timeout: somebody else's server. Start it again.
+- Only `test-arm64` failed: the images are published all the same. It starts the arm64 server, once and slowly.
 - `FAIL`, and a sentence: a test. See [A test failed?](#working-on-novatron)
 
 ## Working on novatron
