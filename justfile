@@ -350,6 +350,8 @@ test-uki name cert confext="" confext_cert="":
     # backslash. A VM's kernel loads none
     check "the stub took the microcode add-on, where it is turned on" bash -c 'grep -qx microcode /etc/novatron/uki-addons || exit 0; tr -d "\\0" < /sys/kernel/security/tpm0/binary_bios_measurements | LC_ALL=C grep -aq "[^\\]novatron-microcode[.]addon[.]efi"'
     check "the secret sealed last boot still unlocks" bash -c '[ -e /var/tmp/t.cred ] || exit 0; systemd-creds decrypt --name=t /var/tmp/t.cred - | grep -qx s3cret'
+    # systemd merges at a start for more than sysexts, & a merge makes /usr writable
+    check "/usr is still read-only, as there is no sysext" bash -c '! touch /usr/x'
     check "the root is not grown twice" bash -c '! journalctl -b -o cat -u novatron-growroot | grep "^growing"'
     EOF
     checks "$second_boot"
