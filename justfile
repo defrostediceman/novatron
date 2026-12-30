@@ -9,6 +9,9 @@ export WORKSTATION_IMAGE := env("WORKSTATION_IMAGE", "localhost/fedora-bootc-wor
 # Only the sealed images are published, as VERSION: this is their local tag, beside the unsealed build they come from
 sealed_tag := version + "-sealed"
 sysexts := registry + "/novatron/fedora/sysext"
+# `just strict=1 seal-uki NAME` seals an image that starts only if fs-verity guards its files. Not for what is published: a
+# machine that has started such an image takes no other kind from then on
+strict := ""
 
 # root's podman keeps its state out of this user's XDG_RUNTIME_DIR, which sudo keeps on GitHub's runners, so this
 # user's podman can still run its containers after it
@@ -66,9 +69,10 @@ _lint-keys:
 _lint-vm-tests: _tools
     #!/usr/bin/env bash
     set -euo pipefail
-    trap 'rm -f .test.sh .test-workstation.sh .boot.sh .checks-*.sh' EXIT
+    trap 'rm -f .test.sh .test-workstation.sh .test-arm64.sh .boot.sh .checks-*.sh' EXIT
     {{ just_executable() }} --show test | sed '1,/^test:$/d; s/^    //' > .test.sh
     {{ just_executable() }} --show test-workstation | sed '1,/^test-workstation /d; s/^    //' > .test-workstation.sh
+    {{ just_executable() }} --show test-arm64 | sed '1,/^test-arm64 /d; s/^    //' > .test-arm64.sh
     {{ just_executable() }} --show boot | sed '1,/^boot /d; s/^    //' > .boot.sh
     bash -c "$(sed '/^image=/,$d' .test.sh)"'
         for v in on_first_boot with_secure_boot with_confext with_signed_extensions at_boot recovered; do
@@ -87,7 +91,7 @@ _lint-vm-tests: _tools
         for v in first_boot second_boot; do
             printf "%s\n" "#!/usr/bin/env bash" "$(< tests/on-machine.sh)" "${!v}" "exit \"\$fail\"" > ".checks-uki-$v.sh"
         done'
-    {{ tools }} shellcheck -x .test.sh .test-workstation.sh .boot.sh
+    {{ tools }} shellcheck -x .test.sh .test-workstation.sh .test-arm64.sh .boot.sh
     {{ tools }} bash -c 'shellcheck -e SC2016,SC2024,SC2154,SC2329 .checks-*.sh'
 
 # Build the server image, for this computer's architecture. ARGS go to podman
@@ -125,6 +129,14 @@ seal-uki name out="output/uki":
     uki=$({{ just_executable() }} --justfile {{ justfile() }} _uki {{ name }})
     read -r built _ <<< "$uki"
     sealed=${built%:*}:{{ sealed_tag }} signed=${built%:*}-signed-boot:{{ version }}
+    verity=--allow-missing-verity
+    if [[ -n "{{ strict }}" ]]; then
+        verity=
+        # an older bootc skips the check once fs-verity is taken off the image's own files, & it's the initramfs that checks
+        {{ podman }} run --rm "$built" bash -euo pipefail -c 'v=$(rpm -q --qf "%{version}" bootc) f=/usr/lib/bootc/initramfs-setup
+            [[ $(printf "%s\n" 1.17.5 "$v" | sort -V | head -n 1) == 1.17.5 ]] || { echo "strict needs bootc 1.17.5 or later: this image has $v" >&2; exit 1; }
+            lsinitrd -f "$f" /usr/lib/modules/*/initramfs.img | cmp - "$f" || { echo "strict needs bootc $v in the initramfs too" >&2; exit 1; }'
+    fi
     out=$(realpath -m "{{ out }}") keys=$(mktemp -d)
     trap 'rm -rf -- "$keys"' EXIT
     mkdir -p "$out" "$keys/EFI/Linux" "$keys/shim"
@@ -192,10 +204,13 @@ seal-uki name out="output/uki":
         uki=/keys/EFI/Linux/$(ls /usr/lib/modules).efi
         pcr=()
         [[ ! -e /keys/pcr.key ]] || pcr=(--pcr-private-key /keys/pcr.key --pcr-public-key /keys/pcr.pem)
-        bootc container ukify --rootfs /target --allow-missing-verity -- "${pcr[@]}" --signtool sbsign \
+        bootc container ukify --rootfs /target $1 -- "${pcr[@]}" --signtool sbsign \
             --secureboot-private-key /keys/key --secureboot-certificate /keys/cert.pem --output "$uki"
         sbverify --cert /keys/cert.pem "$uki"
-        ukify inspect "$uki" --section .cmdline:text'
+        cmdline=$(ukify inspect "$uki" --section .cmdline:text)
+        echo "$cmdline"
+        # a ? before the digest makes fs-verity optional
+        if [[ -z $1 ]] && grep "composefs[^ ]*=?" <<< "$cmdline"; then echo "this UKI is not strict" >&2; exit 1; fi' - "$verity"
     printf '%s\n' "FROM $signed" "COPY EFI /boot/EFI" > "$keys/Containerfile"
     {{ podman }} build --security-opt label=disable -t "$sealed" -f "$keys/Containerfile" "$keys"
     {{ podman }} run --rm "$sealed" bash -c 'ls /boot/EFI/Linux/*.efi'
@@ -246,7 +261,7 @@ test-uki name cert confext="" confext_cert="":
     password-hash-file hash
     ssh-key-file key.pub
     file /etc/provision-test=file:0640
-    bootc-arg --allow-missing-verity
+    {{ if strict == "" { "bootc-arg --allow-missing-verity" } else { "" } }}
     bootc-arg --skip-fetch-check
     bootc-arg --target-imgref=$repo:{{ version }}
     EOT
@@ -297,6 +312,7 @@ test-uki name cert confext="" confext_cert="":
     check "the root grew to fill a bigger disk" bash -c '[ "$(systemctl show -P Result novatron-growroot)" = success ] && df -BG --output=size /sysroot | tail -1 | tee /dev/stderr | awk "{exit !(\$1+0 >= 18)}" || { journalctl -b -o cat -u novatron-growroot >&2; lsblk -b -o NAME,SIZE,PTTYPE,MOUNTPOINTS >&2; exit 1; }'
     check "the kernel is hardened from its command line" bash -c 'for a in init_on_alloc=1 slab_nomerge randomize_kstack_offset=on vsyscall=none page_alloc.shuffle=1; do grep -qw -- "$a" /proc/cmdline || { echo "missing $a" >&2; exit 1; }; done; journalctl -k -b -o cat | grep -q "heap alloc:on"'
     check "the UKI's command line has the composefs digest & no root" bash -c 'cat /proc/cmdline; grep -qE "composefs(\.digest)?=[^ ]*[0-9a-f]{64}" /proc/cmdline && ! grep -q "root=" /proc/cmdline'
+    check "it asks for fs-verity only if it was sealed strictly" bash -c 'bootc status --format=json | jq .status.booted.composefs | tee /dev/stderr | jq -e ".missingVerityAllowed == $0" && if $0; then grep "composefs[^ ]*=?" /proc/cmdline; else ! grep "composefs[^ ]*=?" /proc/cmdline; fi' "$LOOSE"
     check "the UKI's stub started it, from systemd-boot" bash -c 'v=/sys/firmware/efi/efivars; tr -d "\\0" < $v/StubInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f | tee /dev/stderr | grep -aq systemd-stub && echo && tr -d "\\0" < $v/LoaderInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f | tee /dev/stderr | grep -aq systemd-boot'
     check "it follows the sealed tag" bash -c 'bootc status --format=json | tee /dev/stderr | grep -qF "\"$0\"" ' "$TARGET"
     check "shim starts the MOK's systemd-boot" bash -c 'f=$(bootctl --print-esp-path)/EFI/BOOT; cmp /usr/lib/shim/shimx64.efi $f/BOOTX64.EFI && cmp /usr/lib/shim/systemd-bootx64.efi $f/grubx64.efi'
@@ -327,23 +343,29 @@ test-uki name cert confext="" confext_cert="":
         check "its user exists, with the password from its credential" bash -c 'getent passwd confuser && [ "$(getent shadow confuser | cut -d: -f2)" = "$(cat /etc/credstore/passwd.hashed-password.confuser)" ]'
     fi
     EOF
-    checks "TARGET=$repo:{{ version }} NAME={{ name }} CONFEXT=$confext HASH='$(< "$work/hash")'
+    checks "TARGET=$repo:{{ version }} NAME={{ name }} CONFEXT=$confext LOOSE={{ if strict == "" { "true" } else { "false" } }} HASH='$(< "$work/hash")'
     $first_boot"
 
     # count the next boot as an update's, with what bootc leaves for one it has staged. Only a good boot: going back was tried
     # by hand, with an image whose kargs.d has rdinit=/nope
     run 'mkdir -p /run/composefs && jq "{depl_id: .status.booted.composefs.verity}" <<< "$(bootc status --format=json)" > /run/composefs/staged-deployment &&
         /usr/libexec/novatron-boot-count && rm /run/composefs/staged-deployment && ls /boot/loader/entries | grep -F +'
-    # & leave what a power cut in the middle of an update can
+    # & leave what a power cut can, right then
+    run 'cd /boot/loader/entries && cat ./*.conf > /var/tmp/entries && touch t+3.conf && ! bootc status 2> /dev/null && rm t+3.conf'
+    # or in the middle of an update
     run 'mkdir /boot/loader/entries.staged && touch /boot/loader/entries.staged/t.conf && ! bootc status 2> /dev/null'
+    run 'cd /boot && touch loader/entries/t+3.conf && head -c 2M /dev/urandom | tee EFI/Linux/bootc/01234567-89ab-cdef-0123-456789abcdef > FSCK0000.REC && cp /var/tmp/entries FSCK0001.REC'
     reboot_vm
     read -r -d '' second_boot << 'EOF' || true
     check "it boots again, with no failed units" settled
     check "an update is finished before /tmp goes" bash -c 'systemctl show -P After bootc-finalize-staged | grep -qw tmp.mount && ! journalctl -b | grep "ordering cycle"'
+    check "its tries to start are counted, also when bootc failed after its swap" bash -c 'systemctl show -P ExecStopPost bootc-finalize-staged | grep novatron-boot-count'
     check "& then written out: this machine's /etc for it, & the boot partition" bash -c 'systemctl show -P ExecStopPost bootc-finalize-staged | grep -F "sync -f /sysroot /boot"'
     # the options of a drop-in replace systemd's, so they must still be there too
     check "the boot partition writes its folders at once, & stays mounted" bash -c 'grep " /boot vfat" /proc/mounts | tee /dev/stderr | grep "dirsync,nosuid,nodev,noexec,.*nosymfollow,fmask=0177,dmask=0077" && [ "$(systemctl show -P TimeoutIdleUSec boot.automount)" = infinity ]'
     check "an update cut short does not stop bootc" bash -c '[ ! -e /boot/loader/entries.staged ] && bootc status > /dev/null'
+    check "nor does an empty boot entry, & the good ones are as they were" bash -c 'cd /boot/loader/entries && ls >&2 && [ -s /var/tmp/entries ] && [ -z "$(find . -empty)" ] && cat ./*.conf | cmp - /var/tmp/entries'
+    check "what is left of the update's UKI is gone, but not this one or a small piece" bash -c 'cd /boot && find FSCK* EFI/Linux >&2; [ ! -e FSCK0000.REC ] && cmp FSCK0001.REC /var/tmp/entries && [ "$(find EFI/Linux -type f | wc -l)" = 1 ] && ls EFI/Linux/bootc/*.efi'
     check "a good boot that is counted keeps its image" bash -c '[ "$(/usr/lib/systemd/systemd-bless-boot status)" = good ] && ! ls /boot/loader/entries | grep -F +'
     check "the add-on's argument is on the signed command line" bash -c 'cat /proc/cmdline; grep -qw debugfs=off /proc/cmdline'
     # the stub measures microcode it takes by the add-on's file name, in UTF-16; shim logs its whole path, so not after a \
@@ -735,6 +757,45 @@ test:
     run 'rm /var/lib/confexts/broken.raw'
     reboot_vm
     checks "$recovered"
+
+# Start a sealed server IMAGE for arm64 in a VM & check it over SSH. Slow, as QEMU emulates the processor: GitHub's arm64 runners have no KVM
+[group('only CI')]
+test-arm64 image:
+    #!/usr/bin/env bash
+    # shellcheck disable=SC2016,SC2034
+    set -euo pipefail
+    # shellcheck source=tests/vm.sh
+    source tests/vm.sh
+    podman="{{ podman }}" port=${PORT:-2222} work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" boot.XXXXXX) minutes=20
+    vm=
+    cleanup() {
+        [[ -z $vm ]] || kill "$vm" 2> /dev/null || true
+        sudo rm -rf "${work:?}"
+    }
+    trap cleanup EXIT
+    ssh-keygen -q -t ed25519 -N '' -f "$work/key"
+    truncate -s 10G "$work/disk.raw"
+    $podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
+        -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$work:/work" "{{ image }}" \
+        novatron-provision disk /work/disk.raw -- --allow-missing-verity --skip-fetch-check --root-ssh-authorized-keys /work/key.pub
+    cp /usr/share/AAVMF/AAVMF_VARS.fd "$work/vars"
+    # the root's device alone can take longer than systemd waits. The UKI takes arguments from here while Secure Boot is off
+    slow="systemd.default_device_timeout_sec=600 systemd.default_timeout_start_sec=600"
+    qemu-system-aarch64 -machine virt -accel tcg,thread=multi -cpu cortex-a76 -smp 4 -m 2048 -display none -serial "file:$work/console" \
+        -smbios "type=11,value=io.systemd.stub.kernel-cmdline-extra=$slow" \
+        -drive if=pflash,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd -drive "if=pflash,format=raw,file=$work/vars" \
+        -drive if=virtio,format=raw,file="$work/disk.raw" -device virtio-rng-pci -nic "user,model=virtio,hostfwd=tcp:127.0.0.1:$port-:22" &
+    vm=$!
+    up
+    echo "it booted in $SECONDS seconds, with the install"
+    read -r -d '' arm64 << 'EOF' || true
+    check "no failed units" settled
+    check "SELinux enforces" test "$(getenforce)" = Enforcing
+    check "root is composefs, from an image bootc knows" bash -c 'bootc status --format=json | jq -e .status.booted.composefs'
+    check "the UKI's stub started it, from systemd-boot" bash -c 'v=/sys/firmware/efi/efivars; tr -d "\\0" < $v/StubInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f | grep -a systemd-stub && tr -d "\\0" < $v/LoaderInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f | grep -a systemd-boot'
+    check "shim is in front of it" bash -c 'cmp /usr/lib/shim/shimaa64.efi /boot/EFI/BOOT/BOOTAA64.EFI && cmp /usr/lib/shim/systemd-bootaa64.efi /boot/EFI/BOOT/grubaa64.efi'
+    EOF
+    checks "$arm64"
 
 # Check that the workstation has the server's kernel, modules & extension policy, with no VM
 [group('only CI')]

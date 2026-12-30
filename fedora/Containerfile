@@ -100,7 +100,7 @@ semodule -i /usr/share/selinux/packages/run0.cil /usr/share/selinux/packages/imp
 ln -s -t /etc/audit/rules.d /usr/share/audit-rules/{10-base-config,12-cont-fail,43-module-load}.rules
 systemctl enable sshd systemd-networkd systemd-resolved systemd-timesyncd auditd audit-rules stowah.service stowah.timer \
     confext-unmerge shim-update registry-login novatron-firewall novatron-growroot novatron-uki-addons fstrim.timer \
-    novatron-fallback
+    novatron-fallback novatron-empty-entries
 rm -rf /boot/efi /run/dnf /run/selinux-policy /var/log/* /var/cache/* /var/lib/*
 EOF
 

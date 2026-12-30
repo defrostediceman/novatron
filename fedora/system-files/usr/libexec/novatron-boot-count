@@ -17,5 +17,7 @@ cd "$(bootctl --print-esp-path)/loader/entries"
 entry=$(grep -lF "bootc_composefs-$id.efi" -- *.conf) || {
     echo "<3>found no boot entry for the update, so it gets no count" >&2; exit 1
 }
+# counted before, if this unit was stopped by hand & runs again at shutdown
+[[ $entry != *+* ]] || exit 0
 mv -- "$entry" "${entry%.conf}+3.conf"
 sync -f .
