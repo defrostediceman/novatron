@@ -334,11 +334,16 @@ test-uki name cert confext="" confext_cert="":
     # by hand, with an image whose kargs.d has rdinit=/nope
     run 'mkdir -p /run/composefs && jq "{depl_id: .status.booted.composefs.verity}" <<< "$(bootc status --format=json)" > /run/composefs/staged-deployment &&
         /usr/libexec/novatron-boot-count && rm /run/composefs/staged-deployment && ls /boot/loader/entries | grep -F +'
+    # & leave what a power cut in the middle of an update can
+    run 'mkdir /boot/loader/entries.staged && touch /boot/loader/entries.staged/t.conf && ! bootc status 2> /dev/null'
     reboot_vm
     read -r -d '' second_boot << 'EOF' || true
     check "it boots again, with no failed units" settled
     check "an update is finished before /tmp goes" bash -c 'systemctl show -P After bootc-finalize-staged | grep -qw tmp.mount && ! journalctl -b | grep "ordering cycle"'
     check "& then written to the boot partition" bash -c 'systemctl show -P ExecStopPost bootc-finalize-staged | grep -F "sync -f /boot"'
+    # the options of a drop-in replace systemd's, so they must still be there too
+    check "the boot partition writes its folders at once, & stays mounted" bash -c 'grep " /boot vfat" /proc/mounts | tee /dev/stderr | grep "dirsync,nosuid,nodev,noexec,.*nosymfollow,fmask=0177,dmask=0077" && [ "$(systemctl show -P TimeoutIdleUSec boot.automount)" = infinity ]'
+    check "an update cut short does not stop bootc" bash -c '[ ! -e /boot/loader/entries.staged ] && bootc status > /dev/null'
     check "a good boot that is counted keeps its image" bash -c '[ "$(/usr/lib/systemd/systemd-bless-boot status)" = good ] && ! ls /boot/loader/entries | grep -F +'
     check "the add-on's argument is on the signed command line" bash -c 'cat /proc/cmdline; grep -qw debugfs=off /proc/cmdline'
     # the stub measures microcode it takes by the add-on's file name, in UTF-16; shim logs its whole path, so not after a \
