@@ -155,6 +155,10 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   `bootc-finalize-staged.service.d/10-boot-count.conf`, starts it all: without it no update is counted. `novatron-boot-retry.service` restarts
   instead of stopping at the emergency prompt. `novatron-boot-check`, run by `systemd-bless-boot.service`, keeps a good
   update. `novatron-fallback.service` tells bootc, after going back, which image is the default again.
+- **A power cut** during or right after `bootc upgrade` costs only that update: run it again. Right after `bootc rollback` it costs
+  nothing. For this `/boot` stays mounted, & writes each change to its folders at once (`dirsync`, in `boot.mount.d` & `boot.automount.d`),
+  & `tmpfiles.d/boot-staged.conf` clears a half-written update at boot. Don't unmount `/boot` by hand: bootc would then mount it by itself,
+  without that. A `/boot` in `/etc/fstab` gets the same options, so it must be FAT.
 - **Rollback.** `bootc rollback` boots the previous image. Every image also has its day as a tag, such as `45-20261225`, [to go
   back further](../README.md#go-back-to-an-older-image). `shim-update` keeps the newer shim & systemd-boot after a
   rollback. Secrets sealed to the PCR 11 policy still open, as both UKIs were signed with the same key.
