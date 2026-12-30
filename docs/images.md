@@ -187,7 +187,8 @@ and on. A start that is cut short, such as by a power cut, uses up a try too.
 **When an update is kept:** at its first boot where D-Bus, logins, the network service, SSH, the login screen and the machine's
 confext have not failed. If one has, the machine stays up, but goes back after three such boots:
 `systemctl status systemd-bless-boot` says which one failed. Your own broken SSH setting counts too. A black screen where the login
-screen should be is not noticed: [go back by hand](../README.md#go-back-to-an-older-image).
+screen should be is not noticed: [go back by hand](../README.md#go-back-to-an-older-image). Nor is a crash
+after that moment, even at every start: the table below says how to stop one that keeps restarting.
 
 **Until then, don't update** by hand or from Cockpit: bootc keeps two images, and would drop the good one. The timer's updates wait by
 themselves.
