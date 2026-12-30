@@ -159,6 +159,11 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   nothing. For this `/boot` stays mounted, & writes each change to its folders at once (`dirsync`, in `boot.mount.d` & `boot.automount.d`),
   & `tmpfiles.d/boot-staged.conf` clears a half-written update at boot. Don't unmount `/boot` by hand: bootc would then mount it by itself,
   without that. A `/boot` in `/etc/fstab` gets the same options, so it must be FAT.
+  bootc finishes an update at the restart: it copies the machine's `/etc` for it, then puts it first. `30-sync.conf` in
+  `bootc-finalize-staged.service.d` writes both out right after. If the power goes in the moment before that is done, the
+  update can start without the machine's own `/etc`: its users, SSH keys & host keys are not there. The image before still
+  has them, but the machine does not go back by itself, & the next update, by hand or by the timer, drops that image. So
+  [pick it as it starts & go back](images.md#an-update-that-does-not-start) before that.
 - **Rollback.** `bootc rollback` boots the previous image. Every image also has its day as a tag, such as `45-20261225`, [to go
   back further](../README.md#go-back-to-an-older-image). `shim-update` keeps the newer shim & systemd-boot after a
   rollback. Secrets sealed to the PCR 11 policy still open, as both UKIs were signed with the same key.
