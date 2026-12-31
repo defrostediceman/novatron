@@ -152,7 +152,7 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   `run0 bootc upgrade` by hand. Each update brings a new signed UKI.
 - **An update that does not start** gets three tries, then the machine goes back by itself: [what you see & do](images.md#an-update-that-does-not-start).
   `novatron-boot-count` gives the tries as bootc finishes the update at shutdown. Its drop-in,
-  `bootc-finalize-staged.service.d/10-boot-count.conf`, starts it all: without it no update is counted. `novatron-boot-retry.service` restarts
+  `bootc-finalize-staged.service.d/30-boot-count.conf`, starts it all: without it no update is counted. `novatron-boot-retry.service` restarts
   instead of stopping at the emergency prompt. `novatron-boot-check`, run by `systemd-bless-boot.service`, keeps a good
   update. `novatron-fallback.service` tells bootc, after going back, which image is the default again.
 - **A power cut** during or right after `bootc upgrade` costs only that update: run it again. Right after `bootc rollback` it costs
@@ -160,7 +160,7 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   & at boot `tmpfiles.d/boot-staged.conf` clears a half-written update & `novatron-empty-entries.service` an empty boot entry, on which
   every bootc command fails, & what fsck keeps of a lost UKI. Don't unmount `/boot` by hand: bootc would then mount it by itself,
   without that. A `/boot` in `/etc/fstab` gets the same options, so it must be FAT.
-  bootc finishes an update at the restart: it copies the machine's `/etc` for it, then puts it first. `30-sync.conf` in
+  bootc finishes an update at the restart: it copies the machine's `/etc` for it, then puts it first. `10-sync.conf` in
   `bootc-finalize-staged.service.d` writes both out right after. If the power goes in the moment before that is done, the
   update can start without the machine's own `/etc`: its users, SSH keys & host keys are not there. The image before still
   has them, but the machine does not go back by itself, & the next update, by hand or by the timer, drops that image. So
