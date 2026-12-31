@@ -89,8 +89,8 @@ _lint-vm-tests: _tools
             printf "%s\n" "#!/usr/bin/env bash" "$(< tests/on-machine.sh)" "${!v}" "exit \"\$fail\"" > ".checks-$v.sh"
         done'
     # of test-uki the checks alone, as shellcheck can't read the rest
-    bash -c "$({{ just_executable() }} --show test-uki | sed -n 's/^    //; /^read -r -d/,/^EOF$/p')"'
-        for v in first_boot second_boot; do
+    bash -c "$({{ just_executable() }} --show test-uki | sed -n 's/^    //; /^ *read -r -d/,/^EOF$/p')"'
+        for v in first_boot second_boot late_merge; do
             printf "%s\n" "#!/usr/bin/env bash" "$(< tests/on-machine.sh)" "${!v}" "exit \"\$fail\"" > ".checks-uki-$v.sh"
         done'
     {{ tools }} shellcheck -x .test.sh .test-workstation.sh .test-arm64.sh .boot.sh
@@ -421,6 +421,20 @@ test-uki name cert confext="" confext_cert="":
     check "the root is not grown twice" bash -c '! journalctl -b -o cat -u novatron-growroot | grep "^growing"'
     EOF
     checks "$second_boot"
+
+    # without the labelled folder the confext merges only after systemd-sysusers
+    if [[ -n $confext ]]; then
+        run 'mv /var/lib/extensions.mutable /var/lib/extensions.before'
+        reboot_vm
+        read -r -d '' late_merge << 'EOF' || true
+    check "it boots without that folder too, with no failed units" settled
+    check "the confext merged late" bash -c '! journalctl -b -o cat -u systemd-confext-sysroot.service | grep "^Finished" && systemd-confext status | grep -q "${0%.raw}"' "$CONFEXT"
+    check "its user is there all the same, with the password from its credential" bash -c 'getent passwd confuser && [ "$(getent shadow confuser | cut -d: -f2)" = "$(cat /etc/credstore/passwd.hashed-password.confuser)" ]'
+    check "& no unit waits in a circle for it" bash -c '! journalctl -b -o cat _PID=1 | grep "ordering cycle"'
+    EOF
+        checks "CONFEXT=$confext
+    $late_merge"
+    fi
 
 # Boot the server image built here in a VM, without & with Secure Boot, & check it over SSH
 [group('for you')]

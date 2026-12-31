@@ -70,7 +70,8 @@ in `/etc`: a machine with its confext removed is back to the image's defaults.
    starts. So a confext's users, units & hostname count from the first moment, & the NVIDIA sysext's `modprobe.d` is in
    place before udev loads drivers. The confext merge waits for `/var/lib/extensions.mutable/etc` to exist (SELinux is
    not loaded yet to label one). If a merge fails, the machine boots with its plain `/etc`, so keep a way in that does
-   not depend on the confext.
+   not depend on the confext. If it works only later, in the real system, `systemd-sysusers` has run by then, so
+   `novatron-late-users.service` makes the confext's users.
 6. **Measured boot.** The UKI measures itself into PCR 11 & carries a signature of the PCR 11 values it will reach,
    made with novatron's `PCR_PRIVATE_KEY`; the public half is `/usr/lib/systemd/tpm2-pcr-public-key.pem`. A secret
    sealed with `systemd-creds encrypt --with-key=tpm2-with-public-key --tpm2-pcrs=7` is then bound to the Secure Boot state (PCR 7)

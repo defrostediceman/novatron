@@ -1,0 +1,21 @@
+# A confext can bring users. If it is not merged in the initramfs but only by systemd-confext.service, systemd-sysusers has run
+# by then & made none of them, while the confext's other files count, such as rules for SSH: nobody could log in.
+# systemd-sysusers itself cannot wait for that merge: it runs before local-fs.target, & the merge after it, an ordering cycle.
+# Users that are there already stay as they are. systemd-tmpfiles-setup makes the homes after this.
+[Unit]
+Description=Create the users of a confext that merged late
+DefaultDependencies=no
+After=systemd-confext.service systemd-sysusers.service
+Before=systemd-tmpfiles-setup.service sysinit.target shutdown.target initrd-switch-root.target
+Conflicts=shutdown.target initrd-switch-root.target
+ConditionPathExists=!/etc/initrd-release
+ConditionDirectoryNotEmpty=/var/lib/confexts
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=systemd-sysusers
+ImportCredential=passwd.hashed-password.*
+
+[Install]
+WantedBy=sysinit.target
