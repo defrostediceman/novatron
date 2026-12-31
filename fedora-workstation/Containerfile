@@ -21,20 +21,23 @@ case $(uname -m) in
     x86_64) ucode="microcode_ctl libva-intel-media-driver" efi=x64 ;;
     *) ucode= efi=aa64 ;;
 esac
+# What only a PC needs. A server without our shim is built on a root that brings its own firmware: BASE in fedora/Containerfile
+pc="alsa-sof-firmware amd-ucode-firmware bolt cirrus-audio-firmware fprintd fprintd-pam fwupd-efi intel-audio-firmware intel-gpu-firmware \
+    intel-npu-firmware intel-vsc-firmware iwlbluetooth-firmware iwlwifi-mld-firmware iwlwifi-mvm-firmware thermald $ucode"
+[ -e /usr/lib/shim ] || { pc= && sed -i '/^with-fingerprint$/d' /usr/lib/novatron/authselect-features; }
 dnf -y install --setopt=install_weak_deps=False \
-    adwaita-sans-fonts bash-completion bolt flatpak fprintd fprintd-pam fwupd fwupd-efi gdm gnome-control-center gnome-shell \
-    NetworkManager udisks2 \
-    NetworkManager-wifi opensc pam-u2f pamu2fcfg pcsc-lite pcsc-lite-ccid systemd-oomd-defaults thermald yubikey-manager \
+    adwaita-sans-fonts bash-completion flatpak fwupd gdm gnome-control-center gnome-shell NetworkManager udisks2 \
+    NetworkManager-wifi opensc pam-u2f pamu2fcfg pcsc-lite pcsc-lite-ccid systemd-oomd-defaults yubikey-manager \
     pipewire-pulseaudio power-profiles-daemon upower libcamera libcamera-ipa pipewire-plugin-libcamera \
-    alsa-sof-firmware alsa-ucm amd-ucode-firmware bluez cirrus-audio-firmware intel-audio-firmware intel-gpu-firmware \
-    intel-npu-firmware intel-vsc-firmware iwlbluetooth-firmware iwlwifi-mld-firmware iwlwifi-mvm-firmware linux-firmware \
-    realtek-firmware wireless-regdb $ucode
+    alsa-ucm bluez linux-firmware realtek-firmware wireless-regdb $pc
 dnf clean all
 # They need PyGObject, a Python module that isn't here, so they only fail. GNOME asks the services over D-Bus instead
 rm -f /usr/bin/{flatpak-bisect,gdctl,powerprofilesctl,switcherooctl}
 # With Secure Boot, fwupd starts its Fedora-signed EFI program through shim, which it copies beside systemd-boot from here.
-ln -s "../../../lib/shim/shim$efi.efi" "/usr/libexec/fwupd/efi/shim$efi.efi.signed"
-test -e "/usr/libexec/fwupd/efi/shim$efi.efi.signed" -a -e "/usr/libexec/fwupd/efi/fwupd$efi.efi.signed"
+if [ "$pc" ]; then
+    ln -s "../../../lib/shim/shim$efi.efi" "/usr/libexec/fwupd/efi/shim$efi.efi.signed"
+    test -e "/usr/libexec/fwupd/efi/shim$efi.efi.signed" -a -e "/usr/libexec/fwupd/efi/fwupd$efi.efi.signed"
+fi
 glib-compile-schemas --strict /usr/share/glib-2.0/schemas
 # fc-cache writes nothing for a folder newer than SOURCE_DATE_EPOCH, & `just chunk` gives every folder the time 0
 find /usr/share/fonts -type d -exec touch -d @0 {} +
@@ -59,7 +62,7 @@ if [ "$(uname -m)" = x86_64 ]; then
         grep -q "$f" /tmp/initrd || { echo "$f is not in the initramfs" >&2; exit 1; }
     done
 fi
-rpm -q gnome-session-wayland-session xdg-desktop-portal-gnome mesa-dri-drivers wireplumber oo7-daemon
+rpm -q --whatprovides gnome-session-wayland-session xdg-desktop-portal-gnome mesa-dri-drivers wireplumber oo7-daemon
 for p in nautilus ptyxis gnome-terminal gnome-console firefox epiphany gnome-text-editor gnome-software libreoffice-core; do
     if rpm -q --quiet "$p"; then echo "$p is an application: it comes from Flatpak or a sysext" >&2; exit 1; fi
 done
@@ -82,14 +85,14 @@ networkd=(systemd-networkd.service systemd-networkd.socket systemd-networkd-wait
 systemctl disable "${networkd[@]}"
 systemctl mask "${networkd[@]}"
 systemctl enable NetworkManager.service NetworkManager-wait-online.service gdm.service bluetooth.service nm-etc-connections.service \
-    pcscd.socket thermald.service fwupd-refresh.timer novatron-flatpak-preinstall.service novatron-authselect.service novatron-dconf.service \
+    pcscd.socket ${pc:+thermald.service} fwupd-refresh.timer novatron-flatpak-preinstall.service novatron-authselect.service novatron-dconf.service \
     systemd-oomd.service novatron-flatpark.path
 systemctl set-default graphical.target
 # fingerprint login & run0 where a reader is & a finger enrolled (Settings → Users), & a YubiKey (or other FIDO key)
 # where one is registered with pamu2fcfg in ~/.config/Yubico/u2f_keys; a password still works. Installed machines get
 # them at boot from novatron-authselect.service
 /usr/libexec/novatron-authselect
-authselect current | grep -qx -- '- with-fingerprint'
+[ -z "$pc" ] || authselect current | grep -qx -- '- with-fingerprint'
 authselect current | grep -qx -- '- with-pam-u2f'
 
 # FlatPark trusts only its pinned keys (the first & its 2026-11 successor), & offers none of Flathub's apps:
@@ -132,7 +135,7 @@ udevadm verify --resolve-names=never /usr/lib/udev/rules.d/90-novatron-hide-exte
 test -e /usr/share/glvnd/egl_vendor.d/50_mesa.json
 systemctl -q is-enabled NetworkManager.service gdm.service bluetooth.service nm-etc-connections.service
 fw=/usr/lib/firmware
-ls $fw/intel/iwlwifi/iwlwifi-gl-c0-fm-c0-*.ucode.xz $fw/intel/iwlwifi/iwlwifi-so-a0-gf-a0-*.ucode.xz $fw/intel/ibt-0291-0291.sfi.xz \
+[ ! -e /usr/lib/shim ] || ls $fw/intel/iwlwifi/iwlwifi-gl-c0-fm-c0-*.ucode.xz $fw/intel/iwlwifi/iwlwifi-so-a0-gf-a0-*.ucode.xz $fw/intel/ibt-0291-0291.sfi.xz \
     $fw/intel/sof-ipc4/mtl/intel-signed/sof-mtl.ri.xz $fw/intel/sof-ipc4-tplg/sof-mtl-cs42l43-l0-cs35l56-l23.tplg.xz \
     $fw/cirrus/cs35l56-b0-dsp1-misc-1028*.wmfw.xz $fw/intel/vsc/ivsc_pkg_*.bin.xz $fw/regulatory.db \
     /usr/share/alsa/ucm2/codecs/cs35l56/init.conf > /dev/null
