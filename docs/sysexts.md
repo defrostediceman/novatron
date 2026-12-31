@@ -387,9 +387,13 @@ networkd & units), `cockpit-image` (the system image & its extensions) & `cockpi
   [a copy](../extensions/cockpit/mkosi.extra/usr/lib/pam.d/cockpit) of the package's with one line added, so if Fedora changes its own, change
   this one too.
 - Cockpit has novatron's colours in dark mode, & light mode keeps its own. They are in
-  [branding.css](../extensions/cockpit/mkosi.extra/usr/share/cockpit-sysext/branding/branding.css): change a colour there. Cockpit looks
-  for them in `/etc/cockpit/branding`, which the images link to that folder. Cockpit starts dark, whatever the browser prefers,
-  until somebody picks light or auto in its menu. The browser remembers that.
+  [branding.css](../extensions/cockpit/mkosi.extra/usr/share/cockpit-sysext/branding/branding.css): change a colour there.
+  [mkosi.finalize](../extensions/cockpit/mkosi.finalize) puts them in the place of Fedora's. Cockpit starts dark, whatever the
+  browser prefers, until somebody picks light or auto in its menu. The browser remembers that.
+- A machine can have a logo of its own: `/etc/cockpit/branding/logo.svg` in its confext, & `favicon.ico` for the browser's tab,
+  then `systemctl restart cockpit`. Of the logo only the shape counts, 212 by 80 with the name in it: it gets its colour from
+  `branding.css`. That file can be there too, & then takes the place of ours. If `/etc/cockpit/branding` is a link, from an older
+  image, a confext can't add to it: update the image first.
 - Cockpit runs confined: its SELinux module (`cockpit-ws-selinux`) is in the images, as a sysext cannot load
   policy, & each session moves into its user's SELinux context.
   `cockpit-selinux` is left out too: it needs setroubleshoot, with its configuration in `/etc`, which the images do not
