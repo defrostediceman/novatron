@@ -1,4 +1,8 @@
 # Minimal Fedora bootc, booting through shim & systemd-boot instead of GRUB & bootupd.
+# BASE: an image to build on in place of Fedora's minimal root. It brings its own kernel, firmware & boot chain, so shim, the
+# programs that install it (boot-files) & on the workstation what only a PC needs are left out
+ARG BASE
+
 # By tag, not digest: Fedora makes a new image every day & deletes the old one
 FROM quay.io/fedora/fedora-bootc:45 AS builder
 
@@ -28,7 +32,7 @@ install -Dm0644 -t /stowah/usr/lib/systemd/system systemd/stowah.service systemd
 EOF
 
 # Only a shim & systemd-boot pair checked here reaches a machine's boot partition.
-COPY system-files/usr/share/secure-boot/fedora-systemd-boot.der /tmp/
+COPY boot-files/usr/share/secure-boot/fedora-systemd-boot.der /tmp/
 
 RUN <<'EOF'
 set -euo pipefail
@@ -52,12 +56,15 @@ echo "$(rpm -q --qf '%{version}-%{release}' "shim-$arch") $(rpm -qp --qf '%{vers
     > /shim/usr/lib/shim/version
 EOF
 
-FROM scratch
-
+FROM scratch AS minimal
 COPY --from=builder /target-rootfs/ /
+COPY boot-files/ /
+COPY --from=builder /shim/ /
+
+FROM ${BASE:-minimal}
+
 COPY system-files/ /
 COPY --from=builder /stowah/ /
-COPY --from=builder /shim/ /
 
 RUN <<'EOF'
 set -euo pipefail
@@ -102,11 +109,12 @@ semodule -i /usr/share/selinux/packages/run0.cil /usr/share/selinux/packages/imp
 # auditd reads its rules from /etc alone. Fedora's own files, by link: the basics, go on after a mistake, & kernel modules
 ln -s -t /etc/audit/rules.d /usr/share/audit-rules/{10-base-config,12-cont-fail,43-module-load}.rules
 systemctl enable sshd systemd-networkd systemd-resolved systemd-timesyncd auditd audit-rules stowah.service stowah.timer \
-    confext-unmerge shim-update registry-login novatron-firewall novatron-growroot novatron-uki-addons fstrim.timer \
+    confext-unmerge registry-login novatron-firewall novatron-growroot novatron-uki-addons fstrim.timer \
     novatron-fallback novatron-empty-entries
 # rpm-ostree's second copy of the rpm database, which nothing here reads, & dnf's history, which is new at every build
 rm -r /usr/lib/sysimage/rpm-ostree-base-db /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
-rm -rf /boot/efi /run/dnf /run/selinux-policy /var/log/* /var/cache/* /var/lib/*
+[ ! -e /usr/lib/shim ] || systemctl enable shim-update
+rm -rf /boot/efi /boot/EFI /run/dnf /run/selinux-policy /var/log/* /var/cache/* /var/lib/*
 EOF
 
 # The policy install above breaks the /var/home alias, & with it console & Cockpit logins.
