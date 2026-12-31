@@ -19,6 +19,13 @@
       "packageNameTemplate": "https://github.com/defrostediceman/actions",
       "currentValueTemplate": "main",
       "datasourceTemplate": "git-refs"
+    },
+    {
+      "description": "an image the justfile names by version & digest",
+      "customType": "regex",
+      "managerFilePatterns": ["/^justfile$/"],
+      "matchStrings": [":= \"(?<depName>[^\\s\":]+):(?<currentValue>[^\\s\"@]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

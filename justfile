@@ -12,6 +12,8 @@ sysexts := registry + "/novatron/fedora/sysext"
 # `just strict=1 seal-uki NAME` seals an image that starts only if fs-verity guards its files. Not for what is published: a
 # machine that has started such an image takes no other kind from then on
 strict := ""
+# splits an image into layers, for `just chunk`. Renovate raises its version
+chunkah := "quay.io/coreos/chunkah:v0.7.1@sha256:71e593421c5de7dcc7c8c5c50e98d3bac572055a76f399f61a491d123c20a523"
 
 # root's podman keeps its state out of this user's XDG_RUNTIME_DIR, which sudo keeps on GitHub's runners, so this
 # user's podman can still run its containers after it
@@ -27,7 +29,7 @@ default:
 
 # Most of what a pull request must pass: builds both images & boots them in VMs. Allow an hour. Only CI adds the nvidia sysext & a confext
 [group('for you')]
-check: lint build build-workstation workstation-check test test-workstation (_sealed "fedora") (_sealed "workstation")
+check: lint build (chunk "fedora") build-workstation (chunk "workstation") workstation-check test test-workstation (_sealed "fedora") (_sealed "workstation")
 
 _sealed name: (seal-uki name) (test-uki name "output/uki/mok.der")
 
@@ -106,6 +108,43 @@ build-workstation *args:
     {{ podman }} build --security-opt label=disable --build-arg BASE={{ TEST_IMAGE }} {{ args }} \
         -t {{ WORKSTATION_IMAGE }} -f fedora-workstation/Containerfile fedora-workstation
 
+# Split the built image NAME, fedora or workstation, into layers by package, so an update downloads only those that changed
+[group('for you')]
+chunk name:
+    #!/usr/bin/env bash
+    # For another image, change `built`. Its Containerfile has to set SOURCE_DATE_EPOCH=0, & make a font cache as the workstation's
+    # does. Every build gives a file the same time, /usr too. systemd takes a newer /usr for an update, so a later layer has to
+    # `touch /usr`, as the one of seal-uki does.
+    set -euo pipefail
+    uki=$({{ just_executable() }} --justfile {{ justfile() }} _uki {{ name }})
+    read -r built _ <<< "$uki"
+    work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" chunk.XXXXXX)
+    trap 'sudo rm -rf "${work:?}"' EXIT
+    # what has to stay: the config, & the mode, owner, size, link target & capabilities of every file
+    show() {
+        {{ podman }} image inspect "$1" | jq '.[0] | .Architecture, .Config'
+        {{ podman }} run --rm --network=none --mount "type=image,src=$1,dst=/image" --entrypoint bash {{ chunkah }} -euo pipefail -c '
+            cd /image
+            find . -type d -printf "%M %U:%G %p\n" -o -printf "%M %U:%G %s %p %l\n" | LC_ALL=C sort
+            getcap -r . | LC_ALL=C sort'
+    }
+    show "$built" > "$work/before"
+    {{ podman }} image inspect "$built" > "$work/config.json"
+    # Each layer also holds the folders its files are in, so a new time of /usr/lib would make most layers new. With fewer
+    # layers than packages, some share one, & a package more or less regroups them: on the server that made 60 of 128 layers
+    # new, but 3 with a maximum of 400. podman mounts no more than 500
+    {{ podman }} run --rm --network=none --security-opt label=disable --mount "type=image,src=$built,dst=/image,rw=true" \
+        -v "$work:/work" --entrypoint bash {{ chunkah }} -euo pipefail -c '
+        find /image -type d -exec touch -d @0 {} +
+        chunkah build --rootfs /image --config /work/config.json --source-date-epoch 0 --max-layers 400 --output oci:/work/image'
+    new=$({{ podman }} pull -q "oci:$work/image")
+    show "$new" > "$work/after"
+    diff "$work/before" "$work/after" >&2 || { echo "chunking changed more than times in $built, above" >&2; exit 1; }
+    layers=$({{ podman }} image inspect "$new" | jq '.[0].RootFS.Layers | length')
+    (( layers > 64 )) || { echo "chunking made only $layers layers of $built" >&2; exit 1; }
+    {{ podman }} tag "$new" "$built"
+    echo "ok   $built has $layers layers, & the same config & files, by name, mode, owner & size"
+
 # The built image NAME, fedora or workstation, then the repository it is published to, sealed with a UKI
 [private]
 _uki name:
@@ -174,9 +213,11 @@ seal-uki name out="output/uki":
         sbsign --key /keys/key --cert /keys/cert.pem --output "/keys/shim/systemd-boot$arch.efi" \
             "/usr/lib/systemd/boot/efi/systemd-boot$arch.efi"
         sbverify --cert /keys/cert.pem "/keys/shim/systemd-boot$arch.efi"
+        # the add-ons come out the same at every build, so an update does not download them again: sbsign would put the time in
+        export SOURCE_DATE_EPOCH=0
         while read -r name args; do
             [[ -z $name || $name == \#* ]] && continue
-            ukify build --cmdline "$args" --signtool sbsign --secureboot-private-key /keys/key \
+            ukify build --cmdline "$args" --signtool systemd-sbsign --secureboot-private-key /keys/key \
                 --secureboot-certificate /keys/cert.pem --output "/keys/addons/$name.addon.efi" > /dev/null
             sbverify --cert /keys/cert.pem "/keys/addons/$name.addon.efi" > /dev/null
             echo "the add-on $name: $args"
@@ -188,14 +229,17 @@ seal-uki name out="output/uki":
         mkdir -p "$early/kernel/x86/microcode"
         cat /usr/lib/firmware/amd-ucode/microcode_amd*.bin > "$early/kernel/x86/microcode/AuthenticAMD.bin"
         cat /usr/lib/firmware/intel-ucode/??-??-?? > "$early/kernel/x86/microcode/GenuineIntel.bin"
-        (cd "$early" && find kernel | LC_ALL=C sort | cpio -o -H newc --quiet -R 0:0) > /tmp/ucode.cpio
-        ukify build --microcode /tmp/ucode.cpio --signtool sbsign --secureboot-private-key /keys/key \
+        find "$early/kernel" -exec touch -d @0 {} +
+        (cd "$early" && find kernel | LC_ALL=C sort | cpio -o -H newc --quiet --reproducible -R 0:0) > /tmp/ucode.cpio
+        ukify build --microcode /tmp/ucode.cpio --signtool systemd-sbsign --secureboot-private-key /keys/key \
             --secureboot-certificate /keys/cert.pem --output /keys/addons/microcode.addon.efi > /dev/null
         sbverify --cert /keys/cert.pem /keys/addons/microcode.addon.efi > /dev/null
         echo "the add-on microcode: Intel & AMD CPU microcode"' - "{{ name }}"
     printf '%s\n' "FROM $built" "COPY shim/ /usr/lib/shim/" "COPY addons/ /usr/lib/novatron/uki-addons/" "${pcr[*]}" \
         > "$keys/Containerfile"
-    {{ podman }} build --security-opt label=disable -t "$signed" -f "$keys/Containerfile" "$keys"
+    {{ podman }} build --source-date-epoch 0 --rewrite-timestamp --security-opt label=disable -t "$signed" -f "$keys/Containerfile" "$keys"
+    # systemd does its work after an update, such as ldconfig, only if /usr is newer than before
+    printf '%s\n' "FROM $signed" "RUN touch /usr" | {{ podman }} build --no-cache --security-opt label=disable -t "$signed" -
 
     # bootc puts the digest of the image in /target & the arguments of its kargs.d on the command line, & ukify makes the UKI
     {{ podman }} run --rm --security-opt label=disable --mount "type=image,src=$signed,dst=/target" -v "$keys:/keys" \
@@ -819,6 +863,11 @@ workstation-check:
     lost=$(comm -23 <(initrd {{ TEST_IMAGE }}) <(initrd {{ WORKSTATION_IMAGE }}))
     [[ -z $lost ]] || { echo "the workstation's initramfs lacks what the base's has: $lost" >&2; exit 1; }
     echo "ok   the workstation has its base's kernel, modules, os-release & extension policy, & its initramfs all the base's has"
+    # else a user's own cache takes over, & a font of a later image never shows, as the folders' times are always the same
+    {{ podman }} run --rm --user 1000 {{ WORKSTATION_IMAGE }} bash -c 'export HOME=/tmp/h XDG_CACHE_HOME=/tmp/h
+        fonts=$(fc-list | wc -l) && (( fonts )) && [[ ! -e /tmp/h/fontconfig ]]' ||
+        { echo "the image's font cache is missing or out of date" >&2; exit 1; }
+    echo "ok   the image's font cache is up to date"
     {{ podman }} image inspect -f '{{{{.Size}}' {{ TEST_IMAGE }} {{ WORKSTATION_IMAGE }} |
         { read -r base; read -r ws; echo "note size: the base $((base >> 20)) MiB, the workstation $((ws >> 20)) MiB"; }
 

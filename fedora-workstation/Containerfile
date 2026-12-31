@@ -8,6 +8,7 @@ COPY system-files/ /
 
 RUN <<'EOF'
 set -euo pipefail
+export SOURCE_DATE_EPOCH=0 # as in the server's Containerfile
 kver=$(ls /usr/lib/modules)
 kernel=$(rpm -qa 'kernel*' | sort)
 sums=$(find "/usr/lib/modules/$kver" -type f ! -name initramfs.img -print0 | sort -z | xargs -0 sha256sum; sha256sum /usr/lib/os-release)
@@ -35,6 +36,11 @@ rm -f /usr/bin/{flatpak-bisect,gdctl,powerprofilesctl,switcherooctl}
 ln -s "../../../lib/shim/shim$efi.efi" "/usr/libexec/fwupd/efi/shim$efi.efi.signed"
 test -e "/usr/libexec/fwupd/efi/shim$efi.efi.signed" -a -e "/usr/libexec/fwupd/efi/fwupd$efi.efi.signed"
 glib-compile-schemas --strict /usr/share/glib-2.0/schemas
+# fc-cache writes nothing for a folder newer than SOURCE_DATE_EPOCH, & `just chunk` gives every folder the time 0
+find /usr/share/fonts -type d -exec touch -d @0 {} +
+fc-cache -s
+# SOURCE_DATE_EPOCH is also the day of the new accounts' last password change, where 0 means that it has to be changed
+sed -i -E 's/^([^:]*:[^:]*):0:/\1::/' /etc/shadow /etc/shadow-
 
 [ "$(ls /usr/lib/modules)" = "$kver" ] && [ "$(rpm -qa 'kernel*' | sort)" = "$kernel" ] || { echo "the kernel is not the base's" >&2; exit 1; }
 sha256sum -c --quiet <<< "$sums" || { echo "the kernel, its modules or os-release are not the base's" >&2; exit 1; }
@@ -106,6 +112,7 @@ flatpak remote-ls --system --app --columns=application flatpark | sort -u > /tmp
 install -m 0644 /tmp/filter "$filter"
 echo "FlatPark: $(wc -l < /tmp/flatpark) apps, $(grep -c ^deny "$filter") also on Flathub & filtered out"
 rm /tmp/filter /tmp/flathub /tmp/flatpark
+rm /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
 rm -rf /run/dnf /run/mdadm /run/samba /run/selinux-policy /tmp/* /var/log/* /var/cache/* /var/lib/*
 EOF
 

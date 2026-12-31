@@ -7,6 +7,8 @@ set -euo pipefail
 m=/usr/share/doc/bootc-base-imagectl/manifests/minimal/manifest.yaml
 [ "$(grep -c -- '- bootupd.yaml' "$m")" = 1 ]
 sed -i '\#- bootupd.yaml#d' "$m"
+# the rpm database holds no build time, here & below, so it's the same until a package changes
+export SOURCE_DATE_EPOCH=0
 /usr/libexec/bootc-base-imagectl build-rootfs --manifest=minimal /target-rootfs
 EOF
 
@@ -59,6 +61,7 @@ COPY --from=builder /shim/ /
 
 RUN <<'EOF'
 set -euo pipefail
+export SOURCE_DATE_EPOCH=0
 dnf -y upgrade bootc
 dnf -y install --setopt=install_weak_deps=False \
     audit cockpit-ws-selinux dracut e2fsprogs efibootmgr hostname iproute jq less mokutil nftables openssh-server podman \
@@ -101,6 +104,8 @@ ln -s -t /etc/audit/rules.d /usr/share/audit-rules/{10-base-config,12-cont-fail,
 systemctl enable sshd systemd-networkd systemd-resolved systemd-timesyncd auditd audit-rules stowah.service stowah.timer \
     confext-unmerge shim-update registry-login novatron-firewall novatron-growroot novatron-uki-addons fstrim.timer \
     novatron-fallback novatron-empty-entries
+# rpm-ostree's second copy of the rpm database, which nothing here reads, & dnf's history, which is new at every build
+rm -r /usr/lib/sysimage/rpm-ostree-base-db /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
 rm -rf /boot/efi /run/dnf /run/selinux-policy /var/log/* /var/cache/* /var/lib/*
 EOF
 
