@@ -404,7 +404,7 @@ test-uki name cert confext="" confext_cert="":
     check "it boots again, with no failed units" settled
     check "an update is finished before /tmp goes" bash -c 'systemctl show -P After bootc-finalize-staged | grep -qw tmp.mount && ! journalctl -b | grep "ordering cycle"'
     check "its tries to start are counted, also when bootc failed after its swap" bash -c 'systemctl show -P ExecStopPost bootc-finalize-staged | grep novatron-boot-count'
-    check "& then written out: this machine's /etc for it, & the boot partition" bash -c 'systemctl show -P ExecStopPost bootc-finalize-staged | grep -F "sync -f /sysroot /boot"'
+    check "but only after this machine's /etc for it & the boot partition are written out" bash -c 'systemctl show -P ExecStopPost bootc-finalize-staged | tr -d "\n" | grep -E "sync -f /sysroot /boot .*novatron-boot-count"'
     # the options of a drop-in replace systemd's, so they must still be there too
     check "the boot partition writes its folders at once, & stays mounted" bash -c 'grep " /boot vfat" /proc/mounts | tee /dev/stderr | grep "dirsync,nosuid,nodev,noexec,.*nosymfollow,fmask=0177,dmask=0077" && [ "$(systemctl show -P TimeoutIdleUSec boot.automount)" = infinity ]'
     check "an update cut short does not stop bootc" bash -c '[ ! -e /boot/loader/entries.staged ] && bootc status > /dev/null'
