@@ -1,0 +1,7 @@
+#!/bin/bash
+# mkosi runs this last, on the files of this sysext alone. Cockpit takes the theme that is named after the OS & its version, else
+# the one named after the OS. Both are novatron's here: a new Fedora mustn't bring Fedora's back
+set -euo pipefail
+cd "$BUILDROOT/usr/share/cockpit/branding"
+rm -r fedora fedora-*
+ln -s ../../cockpit-sysext/branding fedora

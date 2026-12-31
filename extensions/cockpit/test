@@ -24,5 +24,16 @@ swtpm_setup --tpm-state "$t" --tpm2 --pcr-banks sha256 --ecc --createek --create
 [[ $(uname -m) != x86_64 || -s /usr/share/edk2/ovmf/OVMF_VARS_4M.secboot.qcow2 ]]
 # a backup, on an NFS share
 type restic mount.nfs4
-# novatron's colours & logo, which the images' /etc/cockpit/branding points at
-[[ -s /usr/share/cockpit-sysext/branding/branding.css && -s /usr/share/cockpit-sysext/branding/logo.svg ]]
+# novatron's colours & logo are what Cockpit serves by itself, & a machine's own logo goes before
+theme=/usr/share/cockpit-sysext/branding own=/etc/cockpit/branding
+rm -f "$own" # the images had a link here
+/usr/libexec/cockpit-ws --no-tls --address=127.0.0.1 --port=9999 &
+served() { curl -sSf --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:9999/cockpit/static/$1" | cmp - "$2"; }
+for f in branding.css logo.svg favicon.ico; do served "$f" "$theme/$f"; done
+kill $!
+wait $! || true
+mkdir -p "$own" && echo '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$own/logo.svg"
+/usr/libexec/cockpit-ws --no-tls --address=127.0.0.1 --port=9999 &
+served logo.svg "$own/logo.svg"
+served branding.css "$theme/branding.css"
+kill $!
