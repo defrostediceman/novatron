@@ -179,6 +179,11 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   staging tag, then moved to `45` & named by its day). It runs weekly & on every push to `main`, but for one that only changes the other
   sysexts. Each build takes the Fedora 45 base of that day. Beside that, `main` starts the arm64 server image once, by
   emulation (`just test-arm64`): if that fails the run is red, but the images are published all the same.
+- **What an update downloads.** An image is made of layers, & a machine downloads only those it doesn't have. `just chunk` splits
+  each built image into up to 400 of them by package, with [chunkah](https://github.com/coreos/chunkah), so a layer changes when a
+  package in it does. The workstation has more packages than that, so some share a layer, & a package more or less can regroup
+  them. From 29 to 30 December 2026 that is 171 MB in place of 579 for the server, & 267 in place of 1423 for the workstation. The
+  UKI, about 75 & 113 MB of it, is new every time.
 - **The other sysexts.** `.github/workflows/sysexts.yaml` builds the sysexts in [extensions](../extensions) on the
   published images, tests it, boots Cockpit, Homebrew & the workstation's in QEMU, & on `main` signs & publishes what came
   out different. It runs when they change & every night. So a new image doesn't wait for them, nor they for it. [Sysexts](sysexts.md)

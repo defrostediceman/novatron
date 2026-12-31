@@ -104,10 +104,11 @@ Everything else runs in containers. `just` lists every command.
 | `just hooks` | once, after cloning: runs `just lint` before every commit (`git commit --no-verify` skips it) |
 | `just lint` | finds mistakes in the scripts, the tests, the workflows and the links between pages: seconds |
 | `just fmt` | puts the scripts and the justfile in the one format |
-| `just check` | `lint`, then the next three rows: most of what a pull request must pass. Only CI also boots the nvidia sysext, and the sealed images with a confext. Allow an hour |
+| `just check` | `lint`, then the next four rows: most of what a pull request must pass. Only CI also boots the nvidia sysext, and the sealed images with a confext. Allow an hour |
 | `just build`, `just build-workstation` | build the images here, the server first |
+| `just chunk NAME` | splits a built one into layers by package, so an [update](docs/how-a-novatron-machine-works.md#5-day-2-keeping-it-current) downloads less. NAME is `fedora`, the server, or `workstation`. The image before it stays, without a name, until `sudo podman image prune` |
 | `just test`, `just test-workstation` | boot them in a virtual machine and check them |
-| `just seal-uki NAME`, `just test-uki NAME output/uki/mok.der` | seal one for Secure Boot, with a test key, and boot that. NAME is `fedora`, the server, or `workstation` |
+| `just seal-uki NAME`, `just test-uki NAME output/uki/mok.der` | seal one for Secure Boot, with a test key, and boot that. The same names |
 | `just ext build NAME`, `just ext test NAME` | build and test one [sysext](docs/sysexts.md#build-and-test-one-by-hand) |
 
 - **A test failed?** It prints `FAIL`, what should be true, and what the command said. Search the [justfile](justfile) for that
@@ -115,7 +116,7 @@ Everything else runs in containers. `just` lists every command.
 - **How a change gets out.** A pull request must pass `lint` and `ci`, which says that all it needed has passed. Look at the
   [sysexts' checks](docs/sysexts.md#how-a-change-reaches-the-machines) yourself. Once it is merged, `main` builds and tests it all
   again, signs it, and moves the tag `45` to it. The machines take it at their next update.
-- **Versions are pinned:** the lint tools, GitHub's actions, the folder that builds the sysexts, and our own projects in
+- **Versions are pinned:** the lint tools, chunkah, GitHub's actions, the folder that builds the sysexts, and our own projects in
   `extensions/`. [Renovate](renovate.json) opens a pull request when there is a newer one, and merges a new version of a project by
   itself once every check is green. Fedora is not pinned: each build takes that day's Fedora 45. Three you raise by hand, as a commit or
   checksums go with each: stowah in [fedora/Containerfile](fedora/Containerfile), Homebrew in

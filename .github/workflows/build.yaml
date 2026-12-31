@@ -60,7 +60,11 @@ jobs:
         with:
           version: "6"
       - run: just build
+      - run: just chunk fedora
       - run: just build-workstation
+      - run: just chunk workstation
+      # the images as they were before that take room the tests need
+      - run: df -h / && sudo env -u XDG_RUNTIME_DIR podman image prune -f > /dev/null && df -h /
       - run: just workstation-check
       # The arm64 runners have no KVM.
       - if: matrix.arch == 'amd64'
