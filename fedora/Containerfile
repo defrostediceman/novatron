@@ -110,7 +110,7 @@ semodule -i /usr/share/selinux/packages/run0.cil /usr/share/selinux/packages/imp
 ln -s -t /etc/audit/rules.d /usr/share/audit-rules/{10-base-config,12-cont-fail,43-module-load}.rules
 systemctl enable sshd systemd-networkd systemd-resolved systemd-timesyncd auditd audit-rules stowah.service stowah.timer \
     confext-unmerge registry-login novatron-firewall novatron-growroot novatron-uki-addons fstrim.timer \
-    novatron-fallback novatron-empty-entries
+    novatron-fallback novatron-empty-entries novatron-late-users
 # rpm-ostree's second copy of the rpm database, which nothing here reads, & dnf's history, which is new at every build
 rm -r /usr/lib/sysimage/rpm-ostree-base-db /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
 [ ! -e /usr/lib/shim ] || systemctl enable shim-update
