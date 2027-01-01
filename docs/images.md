@@ -17,6 +17,9 @@ The minimal Fedora bootc system, changed in these ways:
   until there is an `/etc/stowah/config.toml`. If a merge fails, the machine boots with its plain `/etc`, so keep a way in that
   does not depend on a confext. Only [signed extensions](signing.md#signed-extensions) merge.
 - It adds Podman, skopeo, jq, OpenSSH, smartmontools, the QEMU guest agent and `systemd-container`.
+- **It calls itself novatron, not Fedora:** Fedora's name and logos are for what Fedora makes, so Fedora's neutral packages
+  (`generic-release`, and `generic-logos` on the workstation) take their place. `os-release` keeps `ID=fedora` and
+  `VERSION_ID`, which dnf, sysexts and other programs go by. The images are made from Fedora's packages, but not by Fedora.
 - It has no Python, & a build where a package brings it back fails. The cockpit & bench sysexts bring their own, & the
   workstation has it for GNOME. So the server has no [semanage or audit2allow](#selinux-without-semanage).
 - **Registry login:** a machine's login, sealed as the credential `stowah.registry` in `/etc/credstore.encrypted` (or

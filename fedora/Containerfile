@@ -69,6 +69,18 @@ COPY --from=builder /stowah/ /
 RUN <<'EOF'
 set -euo pipefail
 export SOURCE_DATE_EPOCH=0
+# Fedora's name & logos are for what Fedora itself makes. Its neutral packages take their place, & os-release stays as it was but for the
+# names: ID=fedora is what dnf, sysexts & others go by. The neutral dnf settings would keep a package from being replaced by another maker's
+if rpm -q --quiet fedora-release-common; then
+    u=https://github.com/defrostediceman/novatron
+    sed -E "s#^(NAME)=.*#\1=\"novatron\"#; s#^(VERSION)=.*#\1=\"45\"#; s#^(PRETTY_NAME)=.*#\1=\"novatron 45\"#
+        s#^(DEFAULT_HOSTNAME)=.*#\1=\"novatron\"#; s#^(HOME_URL)=.*#\1=\"$u\"#; s#^(DOCUMENTATION_URL)=.*#\1=\"$u/tree/main/docs\"#
+        s#^(SUPPORT_URL|BUG_REPORT_URL)=.*#\1=\"$u/issues\"#; /^(CPE_NAME|REDHAT_.*|VERSION_CODENAME)=/d" /usr/lib/os-release > /tmp/os-release
+    dnf -y swap --allowerasing fedora-release-common generic-release
+    install -m0644 /tmp/os-release /usr/lib/os-release
+    rm /tmp/os-release
+    printf '[main]\nallow_vendor_change=True\n' > /usr/share/dnf5/libdnf.conf.d/50-novatron.conf
+fi
 dnf -y upgrade bootc
 dnf -y install --setopt=install_weak_deps=False \
     audit cockpit-ws-selinux dracut e2fsprogs efibootmgr hostname iproute jq less mokutil nftables openssh-server podman \
