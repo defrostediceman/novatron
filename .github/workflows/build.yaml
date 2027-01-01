@@ -60,9 +60,16 @@ jobs:
         with:
           version: "6"
       - run: just build
-      - run: just chunk fedora
+      # `just chunk` & `just seal-uki` take these actions at this commit too
+      - uses: defrostediceman/actions/chunk@0000000000000000000000000000000000000000 # PIN
+        with:
+          image: localhost/fedora-bootc:45
+          root: "true"
       - run: just build-workstation
-      - run: just chunk workstation
+      - uses: defrostediceman/actions/chunk@0000000000000000000000000000000000000000 # PIN
+        with:
+          image: localhost/fedora-bootc-workstation:45
+          root: "true"
       # the images as they were before that take room the tests need
       - run: df -h / && sudo env -u XDG_RUNTIME_DIR podman image prune -f > /dev/null && df -h /
       - run: just workstation-check

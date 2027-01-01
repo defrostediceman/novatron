@@ -39,6 +39,11 @@ signed.
 - arm64 is built & its UKI checked, but only amd64 is booted before an image is published: the arm64 runners have no KVM. On
   `main` the arm64 server image is started once, slowly & without Secure Boot, but nothing waits for that. On arm64,
   shim is signed only by Microsoft's 2023 certificate (see [Secure Boot](#secure-boot)).
+- `just seal-uki` seals an image in two steps. The first is novatron's own: it puts shim, the signed systemd-boot, the add-ons & the
+  PCR key's public half into `/usr`. The second is `seal` of
+  [defrostediceman/actions](https://github.com/defrostediceman/actions#bootc-images): it makes the UKI in a stage of a Containerfile,
+  which gets the two keys as secrets of `podman build` & has no network. Then it checks that the digest in the UKI is that of the
+  files, & the signature. An image [of your own](your-own-image.md) is made the same way, with your key.
 - The UKI is made last, by `bootc container ukify`, as it carries the image's digest, & is copied into `/boot/EFI/Linux`,
   which the digest leaves out. Anything else added after it changes the digest & the image refuses to install, so the
   MOK-signed systemd-boot goes into `/usr/lib/shim` before it. A UKI a test key signed is never published.

@@ -24,6 +24,7 @@ from a private repository. [stowah](https://github.com/defrostediceman/stowah) k
 | find out why a build failed | [below](#a-build-failed) |
 | change something here | [below](#working-on-novatron) |
 | add, change or hold a sysext | [docs/sysexts.md](docs/sysexts.md) |
+| build an image of my own on these | [docs/your-own-image.md](docs/your-own-image.md) |
 | know what is in the images | [docs/images.md](docs/images.md) |
 | know how a machine starts and stays current | [docs/how-a-novatron-machine-works.md](docs/how-a-novatron-machine-works.md) |
 | know what is signed, by which key | [docs/signing.md](docs/signing.md) |
@@ -111,12 +112,16 @@ Everything else runs in containers. `just` lists every command.
 | `just seal-uki NAME`, `just test-uki NAME output/uki/mok.der` | seal one for Secure Boot, with a test key, and boot that. The same names |
 | `just ext build NAME`, `just ext test NAME` | build and test one [sysext](docs/sysexts.md#build-and-test-one-by-hand) |
 
+`just chunk` and the last step of `just seal-uki`, which makes the UKI, run two recipes of
+[defrostediceman/actions](https://github.com/defrostediceman/actions#bootc-images), which other images use too. They are fetched at the
+commit that [build.yaml](.github/workflows/build.yaml) names. To try a change to them, name your clone: `ACTIONS=~/actions just chunk fedora`.
+
 - **A test failed?** It prints `FAIL`, what should be true, and what the command said. Search the [justfile](justfile) for that
   sentence: the command is on the same line. If the machine didn't answer at all, you get the end of its console.
 - **How a change gets out.** A pull request must pass `lint` and `ci`, which says that all it needed has passed. Look at the
   [sysexts' checks](docs/sysexts.md#how-a-change-reaches-the-machines) yourself. Once it is merged, `main` builds and tests it all
   again, signs it, and moves the tag `45` to it. The machines take it at their next update.
-- **Versions are pinned:** the lint tools, chunkah, GitHub's actions, the folder that builds the sysexts, and our own projects in
+- **Versions are pinned:** the lint tools, GitHub's actions, the folders that split and seal the images and build the sysexts, and our own projects in
   `extensions/`. [Renovate](renovate.json) opens a pull request when there is a newer one, and merges a new version of a project by
   itself once every check is green. Fedora is not pinned: each build takes that day's Fedora 45. Three you raise by hand, as a commit or
   checksums go with each: stowah in [fedora/Containerfile](fedora/Containerfile), Homebrew in

@@ -11,21 +11,14 @@
       "extractVersionTemplate": "^v(?<version>.+)$"
     },
     {
-      "description": "the commit of actions/mkosi in the workflows, which `just ext` takes too, follows its main branch",
+      "description": "the commits of actions/mkosi & actions/chunk in the workflows, which the justfile takes too, follow its main branch",
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.yaml$/"],
-      "matchStrings": ["defrostediceman/actions/mkosi@(?<currentDigest>[0-9a-f]{40})"],
-      "depNameTemplate": "defrostediceman/actions/mkosi",
+      "matchStrings": ["defrostediceman/actions/(?:mkosi|chunk)@(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "defrostediceman/actions",
       "packageNameTemplate": "https://github.com/defrostediceman/actions",
       "currentValueTemplate": "main",
       "datasourceTemplate": "git-refs"
-    },
-    {
-      "description": "an image the justfile names by version & digest",
-      "customType": "regex",
-      "managerFilePatterns": ["/^justfile$/"],
-      "matchStrings": [":= \"(?<depName>[^\\s\":]+):(?<currentValue>[^\\s\"@]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""],
-      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

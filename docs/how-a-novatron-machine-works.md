@@ -175,13 +175,14 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   changed, such as `systemctl reload-or-restart novatron-firewall` or `systemctl reload novatron-uki-addons`, so most confext
   changes need no reboot.
 - **The images themselves.** `.github/workflows/build.yaml` builds both images on amd64 & arm64, boots the amd64 ones
-  in QEMU with Secure Boot (`just test`, `just test-uki`, `just test-workstation`), seals them (`just seal-uki`) & on
+  in QEMU with Secure Boot (`just test`, `just test-uki`, `just test-workstation`), [seals](signing.md#sealed-images) them (`just seal-uki`) & on
   `main` publishes the nvidia sysext of their kernel first, if it isn't there yet, then the sealed images (`just publish`: signed with sigstore at a
   staging tag, then moved to `45` & named by its day). It runs weekly & on every push to `main`, but for one that only changes the other
   sysexts. Each build takes the Fedora 45 base of that day. Beside that, `main` starts the arm64 server image once, by
   emulation (`just test-arm64`): if that fails the run is red, but the images are published all the same.
 - **What an update downloads.** An image is made of layers, & a machine downloads only those it doesn't have. `just chunk` splits
-  each built image into up to 400 of them by package, with [chunkah](https://github.com/coreos/chunkah), so a layer changes when a
+  each built image into up to 400 of them by package, with [chunkah](https://github.com/coreos/chunkah) & the recipe `chunk` of
+  [defrostediceman/actions](https://github.com/defrostediceman/actions#bootc-images), so a layer changes when a
   package in it does. The workstation has more packages than that, so some share a layer, & a package more or less can regroup
   them. From 29 to 30 December 2026 that is 171 MB in place of 579 for the server, & 267 in place of 1423 for the workstation. The
   UKI, about 75 & 113 MB of it, is new every time.
