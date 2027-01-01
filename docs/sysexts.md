@@ -263,7 +263,7 @@ The applications the [workstation](images.md#workstation) leaves out, as a sysex
 
 | What | From | Key |
 |---|---|---|
-| Files (Nautilus) | Fedora | Fedora's |
+| Files (Nautilus), with previews of pictures, PDFs & videos whose codec the image has, which H.264 is not | Fedora | Fedora's |
 | Disks (`gnome-disk-utility`) | Fedora | Fedora's; not a Flatpak, as it needs the disks themselves |
 | [Ghostty](https://ghostty.org) | the [scottames/ghostty](https://copr.fedorainfracloud.org/coprs/scottames/ghostty/) COPR | `2DEF B319 CCC3 F393 B6DA EAB2 97C8 3CA0 FEB5 DAFB` |
 | Firefox Beta | [Mozilla's RPM repository](https://packages.mozilla.org/rpm/firefox) | `14F2 6682 D091 6CDD 81E3 7B6D 61B7 B526 D98F 0353` |
@@ -279,7 +279,7 @@ The applications the [workstation](images.md#workstation) leaves out, as a sysex
   files underneath, `mkosi.finalize` on those of the sysext alone.
 - Its GSettings schemas are compiled in `/usr/share/workstation-sysext/glib-2.0/schemas`, which sessions get as
   `GSETTINGS_SCHEMA_DIR` from `environment.d`, as a sysext cannot rebuild the image's. It carries the hicolor icon cache
-  with its icons in it.
+  with its icons in it, & `mimeinfo.cache` with its programs.
 - What the packages have in `/etc` is left out: LocalSearch's autostart file, as Files starts it over D-Bus, & Disks' warning of a
   failing disk.
 

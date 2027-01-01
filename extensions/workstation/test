@@ -6,3 +6,7 @@ schemas=$(sed -n 's/^GSETTINGS_SCHEMA_DIR=//p' <<< "$env")
 [[ $schemas == /usr/share/workstation-sysext/glib-2.0/schemas* ]]
 XDG_DATA_DIRS=/none GSETTINGS_SCHEMA_DIR=$schemas gsettings list-keys org.gnome.nautilus.preferences > /dev/null
 [[ -x /usr/bin/gnome-disks ]]
+# folders & links find their program, & Files makes previews
+[[ $(gio mime inode/directory) == "Default application "*": org.gnome.Nautilus.desktop"* ]]
+for type in text/html x-scheme-handler/https; do [[ $(gio mime "$type") == "Default application "*": firefox-beta.desktop"* ]]; done
+for type in image/png application/pdf video/webm; do grep -q "^MimeType=.*$type;" /usr/share/thumbnailers/*.thumbnailer; done
