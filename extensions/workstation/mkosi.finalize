@@ -3,8 +3,9 @@
 set -euo pipefail
 cd "$BUILDROOT"
 
-# without this list, GNOME doesn't find the new icons
+# without these lists, GNOME doesn't find the new icons, nor a program for a folder or a link
 install -m 0644 "$ARTIFACTDIR/icon-theme.cache" usr/share/icons/hicolor/
+install -m 0644 "$ARTIFACTDIR/mimeinfo.cache" usr/share/applications/
 
 # Programs find their settings in one file, compiled from the schemas of all. The OS's has its own alone, & another here would
 # keep those of a newer OS out. So these are compiled apart, & usr/lib/environment.d tells sessions where
