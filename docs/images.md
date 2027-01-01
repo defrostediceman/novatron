@@ -284,6 +284,8 @@ Files. They come from Flatpak or sysexts.
   user's own settings, & a confext's dconf profile, still win.
 - Adwaita Sans, GNOME's interface font, & Noto for the rest: sans for most scripts, Chinese, Japanese & Korean too, serif &
   monospace for Latin, Greek & Cyrillic, & colour emoji.
+- No IBus, so no input method for Chinese or Japanese. `GTK_IM_MODULE=gtk-im-context-simple`, from `/usr/lib/environment.d`, lets
+  GTK 4 compose accents itself. With it, a GTK 4 text field doesn't ask for the on-screen keyboard.
 - Packages are installed without their weak dependencies, apart from a few that the Containerfile names, & none of the server's is changed, which the build checks. Fedora's GNOME still needs WebKitGTK (for online accounts &
   the shell's portal login), Evolution Data Server & Samba's client libraries.
 - Its kernel, modules, `os-release` & extension policy are the server's, which the build & the tests check, so the

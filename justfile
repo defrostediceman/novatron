@@ -933,6 +933,7 @@ test-workstation *exts:
     check "a user changes their own password" change_password
     check "monospace has one width, & emoji are in colour" bash -c '[ "$(fc-match -f "%{spacing}" monospace)" = 100 ] && [ "$(fc-match -f "%{color}" emoji)" = True ]'
     check "there are fonts for Japanese, Chinese, Korean, Arabic & Hindi" bash -c 'for l in ja zh-cn zh-tw ko ar hi; do fc-list ":lang=$l" | grep -q . || { echo "none for $l"; exit 1; }; done'
+    check "sessions of GTK 4 take accents without IBus" bash -c '/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator | grep -qx GTK_IM_MODULE=gtk-im-context-simple'
     check "GNOME's sounds have a way out" bash -c 'ls /usr/lib64/libcanberra-*/libcanberra-pulse.so'
     check "Flatpak can list what its programs open" test -x /usr/bin/update-desktop-database -a -s /usr/share/applications/mimeinfo.cache
     check "oomd watches the sessions, & failed logins lock" bash -c 'systemctl is-active systemd-oomd && authselect current | grep -q with-faillock'
