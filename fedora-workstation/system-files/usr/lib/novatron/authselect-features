@@ -4,3 +4,4 @@
 with-fingerprint
 with-pam-u2f
 with-faillock
+with-mdns4

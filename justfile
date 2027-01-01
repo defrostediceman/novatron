@@ -924,6 +924,18 @@ test-workstation *exts:
     check "NetworkManager owns the wired link" bash -c "systemctl is-active NetworkManager && [ \"\$(nmcli -g GENERAL.STATE device show '$dev')\" = '100 (connected)' ]"
     check "networkd does not run" bash -c '! systemctl is-active systemd-networkd.service systemd-networkd-resolve-hook.socket systemd-networkd-varlink.socket && ! pgrep -x systemd-networkd'
     check "resolved has NetworkManager's DNS" bash -c "resolvectl dns '$dev' | grep -q '[0-9]' && resolvectl query dl.flathub.org"
+    check ".local names are found, by Avahi alone" bash -c 'resolvectl mdns | tee /dev/stderr | grep -q "yes\|resolve" && exit 1; getent hosts "$(hostname).local"'
+    check "NetworkManager looks for the login page of a Wi-Fi" bash -c 'n=org.freedesktop.NetworkManager; [ "$(busctl get-property $n "/${n//.//}" $n ConnectivityCheckAvailable)" = "b true" ]'
+    change_password() {
+        useradd -m changer && echo changer:Old-Word-4k2m | chpasswd &&
+            printf '%s\n' Old-Word-4k2m New-Word-9x7q New-Word-9x7q | runuser -u changer -- passwd
+    }
+    check "a user changes their own password" change_password
+    check "monospace has one width, & emoji are in colour" bash -c '[ "$(fc-match -f "%{spacing}" monospace)" = 100 ] && [ "$(fc-match -f "%{color}" emoji)" = True ]'
+    check "there are fonts for Japanese, Chinese, Korean, Arabic & Hindi" bash -c 'for l in ja zh-cn zh-tw ko ar hi; do fc-list ":lang=$l" | grep -q . || { echo "none for $l"; exit 1; }; done'
+    check "sessions of GTK 4 take accents without IBus" bash -c '/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator | grep -qx GTK_IM_MODULE=gtk-im-context-simple'
+    check "GNOME's sounds have a way out" bash -c 'ls /usr/lib64/libcanberra-*/libcanberra-pulse.so'
+    check "Flatpak can list what its programs open" test -x /usr/bin/update-desktop-database -a -s /usr/share/applications/mimeinfo.cache
     check "oomd watches the sessions, & failed logins lock" bash -c 'systemctl is-active systemd-oomd && authselect current | grep -q with-faillock'
     check "Flathub is a remote" bash -c 'flatpak remotes --system --columns=name | grep -qx flathub'
     check "& Flatpak reads it" bash -c 'flatpak remote-ls --system flathub --app --columns=application | grep -qx org.mozilla.firefox'
