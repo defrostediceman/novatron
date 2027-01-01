@@ -77,6 +77,8 @@ dnf -y install --setopt=install_weak_deps=False \
 # swtpm-selinux & smartmontools-selinux ask for semanage & audit2allow while they install, but never run them. All of the
 # image's Python goes with them
 dnf -y remove policycoreutils-python-utils
+# python3-libselinux 3.12.1 leaves its folders behind. Only empty ones go: anything else must fail the test
+find /usr/lib /usr/lib64 -depth -path '*/python3*' -type d -empty -delete
 dnf clean all
 # Cockpit's & swtpm's SELinux policy, for the cockpit sysext, which cannot load a module itself
 modules=$(semodule -l)
