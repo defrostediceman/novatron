@@ -77,6 +77,8 @@ dnf -y install --setopt=install_weak_deps=False \
 # swtpm-selinux & smartmontools-selinux ask for semanage & audit2allow while they install, but never run them. All of the
 # image's Python goes with them
 dnf -y remove policycoreutils-python-utils
+# python3-libselinux 3.12.1 leaves its folders behind. Only empty ones go: anything else must fail the test
+find /usr/lib /usr/lib64 -depth -path '*/python3*' -type d -empty -delete
 dnf clean all
 # Cockpit's & swtpm's SELinux policy, for the cockpit sysext, which cannot load a module itself
 modules=$(semodule -l)
@@ -124,6 +126,8 @@ f=/etc/selinux/targeted/contexts/files/file_contexts.subs_dist
 sed -i -E '\#^/home[[:space:]]+/var/home[[:space:]]*$#d; \#^\#?[[:space:]]*/var/home[[:space:]]+/home[[:space:]]*$#d' "$f"
 echo '/var/home /home' >> "$f"
 echo '/var/lib/extensions.mutable/etc /etc' >> "$f"
+# SELinux's tools from 3.12 on write the rules for home folders by this alias: build them again, now that it is right
+semodule -nB
 
 matchpathcon /var/home/a | grep -q ':user_home_dir_t:'
 matchpathcon /var/home/a/.ssh/authorized_keys | grep -q ':ssh_home_t:'
