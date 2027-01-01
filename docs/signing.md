@@ -63,7 +63,7 @@ without its sysexts, or without its own `/etc`. Then find the bad file with
 reboot. stowah checks each file before it puts it there, so this happens only with files copied by hand.
 
 What the machine trusts: the certificates in `/usr/lib/verity.d`, `/usr/local/lib/verity.d`, `/etc/verity.d` &
-`/run/verity.d` (the last two only after the boot's first merge), and whatever the kernel trusts, as systemd asks the
+`/run/verity.d` (of `/etc` the first merge at a start sees only what is on the disk, & nothing of `/run`), and whatever the kernel trusts, as systemd asks the
 kernel first: Fedora's kernel is built with `CONFIG_DM_VERITY_VERIFY_ROOTHASH_SIG_SECONDARY_KEYRING` &
 `_PLATFORM_KEYRING`, so it takes signatures by its built-in key, the secondary & machine keyrings (every enrolled MOK, but
 only while Secure Boot is on) and the platform keyring (the firmware's `db`). A MOK key, such as the one for NVIDIA's modules,
@@ -73,8 +73,9 @@ types merges on x86-64 too.
 **A build needs a certificate.** With none, every extension would be refused, so the build fails. The extension signing certificate goes in
 `fedora/system-files/usr/lib/verity.d/` as a PEM `.crt` (the public half only: the build refuses a key), where the build
 checks it and puts it in the initramfs. Before the first image with it is published, sign again every extension the
-machines merge, or they are refused. An image built on this one can add its own in `/usr/lib/verity.d`, then must
-rebuild the initramfs, as the test does:
+machines merge, or they are refused. A machine can trust one more without an image of its own:
+[its certificate goes in `/etc/verity.d`](https://github.com/defrostediceman/stowah#your-own-extensions-on-somebody-elses-image). An image built
+on this one can add its own in `/usr/lib/verity.d`, then must rebuild the initramfs, as the test does:
 
 ```dockerfile
 COPY extensions.crt /usr/lib/verity.d/
