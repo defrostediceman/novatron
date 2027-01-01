@@ -124,6 +124,8 @@ f=/etc/selinux/targeted/contexts/files/file_contexts.subs_dist
 sed -i -E '\#^/home[[:space:]]+/var/home[[:space:]]*$#d; \#^\#?[[:space:]]*/var/home[[:space:]]+/home[[:space:]]*$#d' "$f"
 echo '/var/home /home' >> "$f"
 echo '/var/lib/extensions.mutable/etc /etc' >> "$f"
+# SELinux's tools from 3.12 on write the rules for home folders by this alias: build them again, now that it is right
+semodule -nB
 
 matchpathcon /var/home/a | grep -q ':user_home_dir_t:'
 matchpathcon /var/home/a/.ssh/authorized_keys | grep -q ':ssh_home_t:'
