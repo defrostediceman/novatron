@@ -472,6 +472,7 @@ test:
     check "timesyncd keeps the time" bash -c 'systemctl is-active systemd-timesyncd && ! rpm -q chrony'
     check "no NetworkManager, firewalld or sudo" bash -c '! rpm -q NetworkManager && ! rpm -q firewalld && ! rpm -q sudo'
     check "no Python" bash -c '! command -v python3 && ! rpm -q python3-libs && ! compgen -G "/usr/lib*/python3*"'
+    check "its name is novatron's, not Fedora's" bash -c 'grep -qx "NAME=\"novatron\"" /usr/lib/os-release && grep -qx ID=fedora /usr/lib/os-release && ! grep -q "fedoraproject\|Fedora" /usr/lib/os-release && ! rpm -qa | grep -E "^fedora-(release|logos)"'
     useradd -m -G wheel admin
     check "run0 asks wheel for a password" bash -c 'runuser -l admin -c "run0 --no-ask-password true" 2>&1 | grep "requires interactive authentication"'
     cat > /etc/polkit-1/rules.d/49-test.rules <<'RULE'
