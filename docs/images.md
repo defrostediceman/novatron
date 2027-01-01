@@ -235,7 +235,11 @@ Files. They come from Flatpak or sysexts.
   controls (on Intel hardware only) & bolt to approve Thunderbolt devices.
 - `powerprofilesctl`, `switcherooctl`, `gdctl` & `flatpak-bisect` are left out: they need PyGObject, a Python module nothing else
   in use here does. Settings has the power modes & displays, & an app's right-click menu can start it on the other GPU.
-- mDNS through the firewall, for finding printers, casting & `.local` names.
+- mDNS by Avahi, as GNOME asks it: `.local` names, through nss-mdns & authselect's `with-mdns4`, & devices that announce
+  themselves. resolved's own mDNS stays off, so one service has the port, which the firewall opens (UDP 5353).
+- NetworkManager asks `http://fedoraproject.org/static/hotspot.txt` every five minutes whether it reaches the internet, so GNOME can
+  show the login page of a Wi-Fi. To stop that, put `[connectivity]` & `enabled=false` in a file of
+  `/etc/NetworkManager/conf.d`.
 - fprintd, with authselect's `with-fingerprint`: where there is a reader, enrol a finger in Settings → Users, & GDM, the
   lock screen & `run0` take it as well as the password.
 - authselect's `with-faillock`: three wrong passwords lock an account for ten minutes (root is never locked).
@@ -278,8 +282,9 @@ Files. They come from Flatpak or sysexts.
   no touchpad while typing, Night Light on its automatic schedule, new windows centred, minimise & maximise buttons, the
   battery percentage, Adwaita Sans, no window opened for inserted media, & old temporary & trash files removed. A
   user's own settings, & a confext's dconf profile, still win.
-- Adwaita Sans, GNOME's interface font, & Noto Sans.
-- Packages are installed without their weak dependencies, & none of the server's is changed, which the build checks. Fedora's GNOME still needs WebKitGTK (for online accounts &
+- Adwaita Sans, GNOME's interface font, & Noto for the rest: sans for most scripts, Chinese, Japanese & Korean too, serif &
+  monospace for Latin, Greek & Cyrillic, & colour emoji.
+- Packages are installed without their weak dependencies, apart from a few that the Containerfile names, & none of the server's is changed, which the build checks. Fedora's GNOME still needs WebKitGTK (for online accounts &
   the shell's portal login), Evolution Data Server & Samba's client libraries.
 - Its kernel, modules, `os-release` & extension policy are the server's, which the build & the tests check, so the
   server's sysexts, such as [nvidia](sysexts.md#nvidia), merge on it too. `os-release` adds only `VARIANT_ID=workstation` &
