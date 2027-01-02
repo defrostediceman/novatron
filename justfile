@@ -240,8 +240,7 @@ seal-uki name out="output/uki":
     printf '%s\n' "FROM $signed" "RUN touch /usr" | {{ podman }} build --no-cache --security-opt label=disable -t "$signed" -
 
     # the UKI, with the digest of the image & the arguments of its kargs.d on the command line. seal checks what it made.
-    # podman build leaves a file with each key in TMPDIR, so that is the folder deleted above
-    TMPDIR=$keys IMAGE=$signed OUT=$sealed ALLOW_MISSING_VERITY={{ if strict == "" { "1" } else { "''" } }} \
+    IMAGE=$signed OUT=$sealed ALLOW_MISSING_VERITY={{ if strict == "" { "1" } else { "''" } }} \
         SECUREBOOT_KEY=$(< "$keys/key") SECUREBOOT_CERT=$keys/cert.pem PCR_KEY=$pcr_key PCR_PUBLIC_KEY=$pcr_public \
         {{ just_executable() }} --justfile {{ justfile() }} _bootc seal
 
