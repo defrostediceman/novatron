@@ -27,7 +27,7 @@ default:
 
 # Most of what a pull request must pass: builds both images & boots them in VMs. Allow an hour. Only CI adds the nvidia sysext & a confext
 [group('for you')]
-check: lint build (chunk "fedora") build-workstation (chunk "workstation") workstation-check test test-workstation (_sealed "fedora") (_sealed "workstation")
+check: lint test-publish build (chunk "fedora") build-workstation (chunk "workstation") workstation-check test test-workstation (_sealed "fedora") (_sealed "workstation")
 
 _sealed name: (seal-uki name) (test-uki name "output/uki/mok.der")
 
