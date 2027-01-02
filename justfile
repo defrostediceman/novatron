@@ -71,7 +71,7 @@ _lint-keys:
     done
 
 # The shell inside every recipe, as `shfmt -f` doesn't find it, & each list of checks for a VM, as the script it becomes on the
-# machine. A {{ }} becomes a word
+# machine. A {{ }} becomes a word, & two after a ", else shellcheck takes a variable set to it for safe without quotes
 [private]
 _recipes:
     #!/usr/bin/env bash
@@ -87,7 +87,7 @@ _recipes:
         # A line is a list of text & of lists, which are what just puts in. Before a command, @ & - are just's too
         # shellcheck disable=SC2094 # .json isn't one of the names
         jq -er --arg name "$name" '.recipes[$name] | (if .shebang then "" else "^[@-]+" end) as $sigil
-            | .body[] | map(strings // "just_value") | join("") | sub($sigil; "")' .json > "$name"
+            | .body[] | map(strings // "just_value") | join("") | gsub("\"just_value"; "\"just value") | sub($sigil; "")' .json > "$name"
     done
     for name in $names; do
         for list in $(sed -n "s/^ *read -r -d '' \(.*\) << 'EOF' || true$/\1/p" "$name"); do
