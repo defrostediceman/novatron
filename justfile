@@ -174,10 +174,11 @@ seal-uki name out="output/uki":
             lsinitrd -f "$f" /usr/lib/modules/*/initramfs.img | cmp - "$f" || { echo "strict needs bootc $v in the initramfs too" >&2; exit 1; }'
     fi
     out=$(realpath -m "{{ out }}") keys=$(mktemp -d)
-    trap 'sudo rm -rf "${keys:?}"' EXIT
+    # sudo only for what a stopped podman leaves, so that the keys go even where sudo asks for a password
+    trap 'rm -rf -- "$keys" 2> /dev/null || sudo rm -rf -- "$keys"' EXIT
     mkdir -p "$out" "$keys/shim"
     if [[ -n ${MOK_PRIVATE_KEY:-} ]]; then
-        base64 -d <<< "$MOK_PRIVATE_KEY" > "$keys/key"
+        (umask 077 && base64 -d <<< "$MOK_PRIVATE_KEY" > "$keys/key")
         cp nvidia/mok.crt "$keys/cert.pem"
     else
         echo "signing the UKI with a test key made for this build"
