@@ -62,8 +62,8 @@ in `/etc`: a machine with its confext removed is back to the image's defaults.
 3. **systemd-boot** starts the one **UKI** in `/boot/EFI/Linux`, signed with the MOK. The UKI holds the kernel, the
    initramfs & a fixed command line: `rw`, the composefs digest & the arguments of
    `/usr/lib/bootc/kargs.d`. The root partition is found by its GPT type, not by a `root=` UUID.
-4. **UKI add-ons** in `loader/addons` on the ESP add arguments, or CPU microcode. systemd-stub takes an add-on only if the MOK signed it,
-   so the command line is always one novatron signed. [signing.md](signing.md#sealed-images) lists them. A machine names the
+4. **UKI add-ons** in `loader/addons` on the ESP add arguments, or CPU microcode. systemd-stub takes an add-on only if the
+   MOK, another certificate the machine approved, or the firmware's own signed it. [signing.md](signing.md#sealed-images) lists them. A machine names the
    ones it wants in `/etc/novatron/uki-addons`, & `novatron-uki-addons.service` copies them to the ESP for the next boot.
 5. **The initramfs merges the extensions.** bootc sets up the real `/usr`, `/etc` & `/var`, then `systemd-sysext` &
    `systemd-confext` merge the signed images in `/var/lib/extensions` & `/var/lib/confexts`, before the root's systemd
@@ -168,6 +168,8 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   update can start without the machine's own `/etc`: its users, SSH keys & host keys are not there. The image before still
   has them, but the machine does not go back by itself, & the next update, by hand or by the timer, drops that image. So
   [pick it as it starts & go back](images.md#an-update-that-does-not-start) before that.
+  In that same moment, the update is first but doesn't have its three tries yet. If it is also one that can't start, the machine doesn't go
+  back by itself, & you pick the image before in the same way.
 - **Rollback.** `bootc rollback` boots the previous image. Every image also has its day as a tag, such as `45-20261225`, [to go
   back further](../README.md#go-back-to-an-older-image). `shim-update` keeps the newer shim & systemd-boot after a
   rollback. Secrets sealed to the PCR 11 policy still open, as both UKIs were signed with the same key.

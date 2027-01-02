@@ -28,7 +28,9 @@ signed.
   `nosmt`, `init-on-free`, `iommu-strict`, `debugfs-off`, `no-nouveau`, `lockdown`, `sig-enforce` & `early-dma-off`. A machine turns them on by
   naming them, one a line, in `/etc/novatron/uki-addons` (its confext); `novatron-uki-addons.service` puts them on the
   ESP, in `/loader/addons`, & takes away the ones no longer named, for the next boot. systemd-stub adds an add-on's
-  arguments only if the MOK signed it, so the command line stays one novatron signed. A machine's stowah confext item
+  arguments only if novatron's MOK, any other certificate the machine approved (a MOK too) or one in its firmware signed it. So where
+  [the certificate of a confext](install.md#a-confext-with-a-certificate-of-its-own) is approved, its key can sign boot code & kernel arguments
+  too: keep that key as safe as the MOK's. A machine's stowah confext item
   can set `check = "systemctl reload novatron-uki-addons"`. A new argument, such as a machine's `pci=realloc=on`, is a
   new line in `fedora/uki-addons.conf`.
   `microcode`, in the server image for amd64, holds Intel's & AMD's CPU microcode instead of arguments, for a machine on
