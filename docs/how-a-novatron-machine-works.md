@@ -97,8 +97,8 @@ Four separate checks:
   whose dm-verity root hash is signed: `root=signed+absent:usr=signed+absent` for sysexts, `root=signed+absent` for
   confexts. The extension certificate is `/usr/lib/verity.d/novatron-ext.crt`; the build copies it & the policy into
   the initramfs, & refuses to build with no certificate at all. The kernel is asked first, so while Secure
-  Boot is on, anything signed by an enrolled MOK merges too. One refused image fails the whole boot-time merge of its kind,
-  so a refused image must never reach those folders.
+  Boot is on, anything signed by an enrolled MOK merges too. One refused image fails the whole boot-time merge of its kind, &
+  every refresh later on, which then keeps what was merged. So a refused image must never reach those folders.
 - **Image signatures.** Published images & sysexts are signed with sigstore, key [cosign.pub](../cosign.pub). The
   image ships `/usr/share/containers/policy.json` requiring novatron's signature for
   `ghcr.io/defrostediceman/novatron`, with the key at `/usr/share/pki/sigstore/novatron.pub` & a `registries.d` entry, so

@@ -538,10 +538,11 @@ _on-machine:
     }
     # settled: no unit failed, or else what each says
     settled() {
-        local failed
-        mapfile -t failed < <(systemctl --failed --no-legend --plain | cut -d' ' -f1)
-        [[ -n ${failed[*]} ]] || return 0
-        systemctl status --no-pager --lines=30 "${failed[@]}"
+        local failed units
+        failed=$(systemctl --failed --no-legend --plain) || return 1
+        [[ -n $failed ]] || return 0
+        mapfile -t units < <(cut -d' ' -f1 <<< "$failed")
+        systemctl status --no-pager --lines=30 "${units[@]}"
         return 1
     }
     # soon COMMAND...: COMMAND succeeds within a minute, or else what it printed last
@@ -732,21 +733,21 @@ test:
         echo "${m:- nothing}"
     }
     all=" probe-ext level-ok probe-confext"
-    # refresh beside a refused image: RC is what it exits, 0 or failed; it never merges, & the good ones stay merged
+    # refresh beside a refused image: it fails, the image never merges, & the good ones stay merged
     refused() {
-        local kind=$1 file=$2 marker=$3 want=$4 rc=0
-        install -D -m 0644 "/var/tmp/ext/$file" "/run/${kind}s/$file"
+        local kind=$1 file=$2 marker=$3 dir=/run/confexts rc=0
+        [[ $kind == confext ]] || dir=/run/extensions
+        install -D -m 0644 "/var/tmp/ext/$file" "$dir/$file" || return 1
         "systemd-$kind" refresh --always-refresh=yes || rc=$?
         echo "exit $rc, merged:$(merged)"
-        rm -f "/run/${kind}s/$file"
-        [[ ! -e $marker && $(merged) == "$all" ]] || return 1
-        if [[ $want == 0 ]]; then [[ $rc == 0 ]]; else [[ $rc != 0 ]]; fi || return 1
+        rm -f "$dir/$file"
+        [[ $rc != 0 && ! -e $marker && $(merged) == "$all" ]] || return 1
         "systemd-$kind" refresh --always-refresh=yes && [[ $(merged) == "$all" ]]
     }
     for f in bad-unsigned bad-other bad-plain; do
-        check "a sysext refresh leaves $f out & merges the rest" refused sysext "$f.raw" "/usr/share/ext-test/$f" 0
+        check "a sysext refresh beside $f fails, & keeps what was merged" refused sysext "$f.raw" "/usr/share/ext-test/$f"
     done
-    check "a confext refresh beside one signed for another certificate fails, & keeps what was merged" refused confext bad-conf.raw /etc/bad-conf failed
+    check "a confext refresh beside one signed for another certificate fails, & keeps what was merged" refused confext bad-conf.raw /etc/bad-conf
     check "a certificate in /run/verity.d is trusted too" bash -c 'install -D -m 0644 /var/tmp/ext/ext-two.crt /run/verity.d/two.crt && install -m 0644 /var/tmp/ext/bad-conf.raw /run/confexts/ && systemd-confext refresh && test -e /etc/bad-conf; rc=$?; rm -f /run/confexts/bad-conf.raw /run/verity.d/two.crt; systemd-confext refresh --always-refresh=yes; exit $rc'
     anyarch() {
         install -D -m 0644 /var/tmp/ext/anyarch.raw /run/extensions/anyarch.raw
@@ -986,7 +987,7 @@ workstation-check:
     # is its own, with graphics firmware, but holds all that the server's does.
     set -euo pipefail
     same() {
-        {{ podman }} run --rm "$1" bash -c 'shopt -s nullglob; ls /usr/lib/modules; rpm -qa "kernel*" | sort
+        {{ podman }} run --rm "$1" bash -euo pipefail -c 'shopt -s nullglob; ls /usr/lib/modules; rpm -qa "kernel*" | sort
             find /usr/lib/modules -type f ! -name initramfs.img -print0 | sort -z | xargs -0 sha256sum
             grep -vE "^(ID_LIKE|VARIANT|VARIANT_ID)=" /usr/lib/os-release | sha256sum - /usr/lib/systemd/{sysext,confext}.conf.d/* /usr/lib/verity.d/*'
     }
@@ -996,10 +997,18 @@ workstation-check:
     {{ podman }} run --rm {{ WORKSTATION_IMAGE }} grep -qx ID_LIKE=novatron-workstation /usr/lib/os-release || {
         echo "the workstation's os-release is not like novatron-workstation, which its sysexts need" >&2; exit 1
     }
-    diff <(same {{ TEST_IMAGE }}) <(same {{ WORKSTATION_IMAGE }}) || {
+    # each on a line of its own, as a failure inside <( ) isn't noticed
+    base=$(same {{ TEST_IMAGE }})
+    ours=$(same {{ WORKSTATION_IMAGE }})
+    diff <(echo "$base") <(echo "$ours") || {
         echo "the workstation's kernel, modules, os-release or extension policy is not its base's" >&2; exit 1
     }
-    lost=$(comm -23 <(initrd {{ TEST_IMAGE }}) <(initrd {{ WORKSTATION_IMAGE }}))
+    base=$(initrd {{ TEST_IMAGE }})
+    ours=$(initrd {{ WORKSTATION_IMAGE }})
+    [[ -n $base ]] || {
+        echo "found no files in the list of the base's initramfs: has lsinitrd changed how it prints them?" >&2; exit 1
+    }
+    lost=$(comm -23 <(echo "$base") <(echo "$ours"))
     [[ -z $lost ]] || {
         echo "the workstation's initramfs lacks what the base's has: $lost" >&2; exit 1
     }
