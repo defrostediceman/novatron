@@ -1147,6 +1147,9 @@ test-workstation *exts:
 ext *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    # here, as every way of publishing it comes by
+    args="{{ args }}"
+    [[ " $args " != *" publish "* || ! -e extensions/nvidia ]] || {{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _nvidia-key
     from=$({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _actions mkosi)
     exec {{ quote(just_executable()) }} -f "$from/mkosi/justfile" -d . {{ args }}
 
@@ -1197,7 +1200,6 @@ nvidia-version:
 # Build or test the nvidia sysext on the workstation built here: `just nvidia build`, `just nvidia test`
 [group('for you')]
 nvidia command:
-    command="{{ command }}" && [[ $command != publish ]] || {{ just_executable() }} _nvidia-key
     version=$({{ just_executable() }} nvidia-version) && cd nvidia && sudo env -u XDG_RUNTIME_DIR ACTIONS="${ACTIONS:-}" \
         EXT_BASE={{ WORKSTATION_IMAGE }} EXT_VERSION="$version" {{ just_executable() }} ext {{ command }} nvidia
 
@@ -1558,6 +1560,12 @@ ci-nvidia-build:
     [[ -z $MOK_PRIVATE_KEY ]] || (umask 077 && base64 -d <<< "$MOK_PRIVATE_KEY" > nvidia/mok.key)
     {{ quote(just_executable()) }} nvidia build
 
+# Test the nvidia sysext on this runner, which runs what is in it, as root. A test key signed its modules, so publishing must refuse it
+[group('only CI')]
+ci-nvidia-test: (nvidia "test")
+    cd nvidia && ! {{ quote(just_executable()) }} ext publish nvidia 2> ../output/refused
+    grep "a test key signed" output/refused
+
 # Build a machine's confext, as a sealed install gets one, signed with a key made for this
 [group('only CI')]
 ci-confext:
@@ -1609,7 +1617,6 @@ ci-publish commit:
     umask 077
     # the nvidia sysext first, so a machine never updates to a kernel with no driver
     if [[ ! -e nvidia/output/published ]]; then
-        {{ quote(just_executable()) }} _nvidia-key
         version=$({{ quote(just_executable()) }} nvidia-version)
         (cd nvidia && EXT_VERSION=$version {{ quote(just_executable()) }} ext publish nvidia)
     fi

@@ -86,7 +86,7 @@ jobs:
         run: just ci-nvidia-build
       # This runs what is in the sysext, as root. So only where there are no keys: on main it runs in the VM alone
       - if: steps.nvidia.outputs.build && env.CAN_SIGN_MODULES != 'true'
-        run: just nvidia test
+        run: just ci-nvidia-test
       - if: steps.nvidia.outputs.build
         run: just workstation=localhost/fedora-bootc-workstation boot nvidia
       # There is always one, if only to say that it is published. So if it is lost, the job publish stops
