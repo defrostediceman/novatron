@@ -1496,6 +1496,10 @@ test-publish:
     REGISTRY=$(podman port "$registry" 5000)
     export REGISTRY CONTAINERS_REGISTRIES_CONF=$work/registries.conf
     printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "$REGISTRY" > "$work/registries.conf"
+    # Ubuntu's skopeo doesn't know that variable, only the file in the home folder
+    install -Dm644 "$work/registries.conf" "$work/home/.config/containers/registries.conf"
+    install -Dm755 /dev/stdin "$work/bin/skopeo" <<< $'#!/bin/sh\n'"HOME='$work/home' exec '$(command -v skopeo)' \"\$@\""
+    PATH=$work/bin:$PATH
     repo=$REGISTRY/novatron/fedora/server
 
     # this justfile in a repository of its own, whose cosign.pub is the test's
