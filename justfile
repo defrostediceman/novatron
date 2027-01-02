@@ -1391,7 +1391,7 @@ boot name:
     }
     echo "ok   a machine's rule in /etc/novatron/firewall.d lets Cockpit in from outside"
 
-# Push the sealed image NAME, not signed yet, as COMMIT's for ARCH: `publish` takes it from there
+# Push the sealed image NAME, not signed yet, as COMMIT's for ARCH. `publish` takes it by its digest, which goes to output/digests
 [group('only CI')]
 push name commit arch:
     #!/usr/bin/env bash
@@ -1404,9 +1404,10 @@ push name commit arch:
         dnf -yq install sbsigntools > /dev/null
         set -- /boot/EFI/Linux/*.efi
         (( $# == 1 )) && sbverify --cert /cert.pem "$1"'
-    {{ podman }} push "${built%:*}:{{ sealed_tag }}" "$repo:{{ version }}-{{ commit }}-{{ arch }}"
+    mkdir -p output/digests
+    {{ podman }} push --digestfile "output/digests/{{ name }}-{{ arch }}" "${built%:*}:{{ sealed_tag }}" "$repo:{{ version }}-{{ commit }}-{{ arch }}"
 
-# Sign COMMIT's image NAME with KEY, move the tag VERSION to it, & name it VERSION-YYYYMMDD too
+# Sign COMMIT's image NAME, both architectures as in output/digests, with KEY. Then move the tag VERSION to it, & name it VERSION-YYYYMMDD too
 [group('only CI')]
 publish name commit key:
     #!/usr/bin/env bash
@@ -1416,28 +1417,97 @@ publish name commit key:
     trap 'rm -rf "$conf"' EXIT
     podman manifest rm "$list" 2> /dev/null || true
     podman manifest create "$list"
-    n=0
     for arch in amd64 arm64; do
-        if skopeo inspect --raw "docker://$repo:{{ version }}-{{ commit }}-$arch" > /dev/null 2>&1; then
-            podman manifest add "$list" "docker://$repo:{{ version }}-{{ commit }}-$arch"
-            n=$((n + 1))
-        else
-            echo "::warning::{{ name }}'s sealed image for $arch is not published: MOK_PRIVATE_KEY is not set, or its build failed"
-        fi
+        # the digest says what was tested, as anyone who may push can move a tag. If one is missing, all stops before 45 moves
+        digest=$(< "output/digests/{{ name }}-$arch") tag=$repo:{{ version }}-{{ commit }}-$arch
+        now=$(skopeo inspect --raw "docker://$tag" | sha256sum | cut -d' ' -f1)
+        [[ $digest == "sha256:$now" ]] || {
+            echo "$tag is no longer what this build pushed, so nothing is published: a later run built this commit again, which then is the one to publish, or somebody else moved the tag" >&2; exit 1
+        }
+        podman manifest add "$list" "docker://$repo@$digest"
     done
-    ((n)) || exit 0
     staged=docker://$repo:{{ version }}-staged
-    podman manifest push --all "$list" "$staged"
+    podman manifest push --all --digestfile "$conf/digest" "$list" "$staged"
+    pushed=docker://$repo@$(< "$conf/digest")
     : > "$conf/pass"
     printf 'docker:\n  %s:\n    use-sigstore-attachments: true\n' "$repo" > "$conf/r.yaml"
     skopeo --registries.d "$conf" copy --all --sign-by-sigstore-private-key "{{ key }}" --sign-passphrase-file "$conf/pass" \
-        --sign-identity "$repo:{{ version }}" "$staged" "$staged"
+        --sign-identity "$repo:{{ version }}" "$pushed" "$staged"
     # only if the machines' key takes the signature
     jq -n --arg repo "$repo" --arg key "$PWD/cosign.pub" '{default: [{type: "reject"}], transports: {docker: {($repo): [
         {type: "sigstoreSigned", keyPath: $key, signedIdentity: {type: "matchRepository"}}]}}}' > "$conf/policy.json"
-    skopeo --policy "$conf/policy.json" --registries.d "$conf" copy --all "$staged" "docker://$repo:{{ version }}"
+    skopeo --policy "$conf/policy.json" --registries.d "$conf" copy --all "$pushed" "docker://$repo:{{ version }}"
     # by its day too, to go back to: no machine follows it
-    skopeo copy --all "$staged" "docker://$repo:{{ version }}-$(date +%Y%m%d)"
+    skopeo copy --all "$pushed" "docker://$repo:{{ version }}-$(date +%Y%m%d)"
+
+# Try `publish` & what stops an old commit, with a registry on this computer & a key made for it: takes seconds
+[group('for you')]
+test-publish:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" publish.XXXXXX) registry=""
+    cleanup() {
+        [[ -z $registry ]] || podman rm -f "$registry" > /dev/null
+        podman manifest rm localhost/server-list > /dev/null 2>&1 || true
+        podman rmi -f localhost/test-publish-{good,other}-{amd64,arm64} > /dev/null 2>&1 || true
+        rm -rf "${work:?}"
+    }
+    trap cleanup EXIT
+    fail() {
+        echo "FAIL $*" >&2
+        cat "$work/log" >&2
+        exit 1
+    }
+    registry=$(podman run -d --rm -p 127.0.0.1::5000 docker.io/library/registry:2)
+    REGISTRY=$(podman port "$registry" 5000)
+    export REGISTRY CONTAINERS_REGISTRIES_CONF=$work/registries.conf
+    printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "$REGISTRY" > "$work/registries.conf"
+    repo=$REGISTRY/novatron/fedora/server
+
+    # this justfile in a repository of its own, whose cosign.pub is the test's
+    mkdir -p "$work/repo/output/digests" && cp justfile "$work/repo/" && cd "$work/repo"
+    : > ../pass
+    skopeo generate-sigstore-key --output-prefix key --passphrase-file ../pass > /dev/null
+    mv key.pub cosign.pub
+    just=("{{ just_executable() }}" -f "$work/repo/justfile")
+    for what in good other; do
+        for arch in amd64 arm64; do
+            printf 'FROM scratch\nLABEL what=%s\n' "$what" | podman build -q --platform "linux/$arch" -t "localhost/test-publish-$what-$arch" - > /dev/null
+        done
+    done
+    # push WHAT ARCH [OPTION...]: as commit abc's
+    push() { podman push -q "${@:3}" "localhost/test-publish-$1-$2" "$repo:{{ version }}-abc-$2"; }
+    for arch in amd64 arm64; do push good "$arch" --digestfile "output/digests/fedora-$arch"; done
+    published() { skopeo inspect --raw "docker://$repo:{{ version }}" | jq -r '.manifests[] | "\(.platform.architecture) \(.digest)"' | sort; }
+    good=$(for arch in amd64 arm64; do echo "$arch $(< "output/digests/fedora-$arch")"; done)
+
+    # refused WHAT: publishing fails, & the tag stays as it is
+    refused() {
+        ! "${just[@]}" publish fedora abc key.private > ../log 2>&1 || fail "it published $1"
+        [[ $(skopeo list-tags "docker://$repo" | jq '.Tags | index("{{ version }}")') == null ]] || fail "$1 moved the tag {{ version }}"
+        echo "ok   $1 stops it"
+    }
+    mv output/digests/fedora-arm64 ..
+    refused "a missing architecture"
+    mv ../fedora-arm64 output/digests/
+    push other amd64
+    refused "another image at the tag of one it built"
+    push good amd64
+    "${just[@]}" publish fedora abc key.private > ../log 2>&1 || fail "it doesn't publish what was built"
+    [[ $(published) == "$good" ]] || fail "it published $(published), not $good"
+    echo "ok   it publishes both architectures as they were built, signed"
+
+    git init -q -b main && git remote add origin .
+    commit() { mkdir -p extensions && date +%N > "$1" && git add "$1" && git -c user.name=test -c user.email=test commit -qm test; }
+    commit justfile-notes
+    old=$(git rev-parse HEAD)
+    commit extensions/notes
+    [[ -z $("${just[@]}" _newer "$old") ]] || fail "a later commit to the sysexts alone keeps an image from being published"
+    echo "ok   a later commit to the sysexts alone doesn't stop a commit"
+    commit justfile-notes
+    REGISTRY_KEY=x "${just[@]}" ci-publish "$old" > ../log 2>&1 || fail "an old commit turns the run red"
+    grep -q "::notice::not published" ../log || fail "an old commit isn't stopped"
+    echo "ok   an old commit ends calmly, & isn't published"
 
 # Tell the workflow to build no image, with skip=true, if a pull request is for documents, lint or sysexts alone
 [group('only CI')]
@@ -1517,6 +1587,11 @@ ci-keys:
     printf '%s\n' "$EXTENSION_KEY" > keys/extension.key
     printf '%s\n' "$REGISTRY_KEY" > keys/registry.key
 
+# The commits on main after COMMIT that the workflow Build runs for too: not those to the sysexts alone, as there
+_newer commit:
+    @git fetch -q origin main
+    @git rev-list "{{ commit }}..FETCH_HEAD" -- . ':!extensions' ':!.github/workflows/sysexts.yaml'
+
 # Publish the nvidia sysext, if it was built, & then COMMIT's images, with the keys that `ci-keys` takes
 [group('only CI')]
 ci-publish commit:
@@ -1524,6 +1599,11 @@ ci-publish commit:
     set -euo pipefail
     [[ -n $REGISTRY_KEY ]] || {
         echo "::warning::not published: the SIGNING_PRIVATE_KEY secret is not set"; exit 0
+    }
+    # Else an old run that is started again takes every machine back. Not an error, as a run that had to wait finds newer ones too
+    newer=$({{ quote(just_executable()) }} _newer "{{ commit }}")
+    [[ -z $newer ]] || {
+        echo "::notice::not published: main has newer commits, & their own run publishes"; exit 0
     }
     {{ quote(just_executable()) }} ci-keys
     umask 077

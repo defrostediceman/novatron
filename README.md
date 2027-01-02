@@ -91,7 +91,11 @@ gh workflow run sysexts.yaml                           # start it again
 
 - `the packages replace these of the OS`: [the published image is behind](docs/sysexts.md#when-the-published-image-is-behind).
 - `curl: (22)`, or a timeout: somebody else's server. Start it again.
-- Only `test-arm64` failed: the images are published all the same. It starts the arm64 server, once and slowly.
+- `test-arm64` failed: it starts the arm64 server, once and slowly. Nothing is published until it passes, not even for amd64.
+- `publish` failed, but the rest is green: choose *Re-run failed jobs* on that run's page. It publishes only while `main` has nothing newer
+  for the images. If `main` has, the job is green and says so, as the newer run publishes.
+- `is no longer what this build pushed`: `main` was built again since, and that run is the one to publish. If it wasn't, somebody else
+  moved that tag: find out who can write to the package before you build again.
 - `FAIL`, and a sentence: a test. See [A test failed?](#working-on-novatron)
 
 ## Working on novatron
@@ -105,9 +109,10 @@ Everything else runs in containers. `just` lists every command.
 | `just hooks` | once, after cloning: runs `just lint` before every commit (`git commit --no-verify` skips it) |
 | `just lint` | finds mistakes in the scripts, the recipes, the tests, the workflows and the links between pages: seconds |
 | `just fmt` | puts the scripts and the justfile in the one format. What `lint` says of the shell inside a recipe is to change by hand |
-| `just check` | `lint`, then the next four rows: most of what a pull request must pass. Only CI also boots the nvidia sysext, and the sealed images with a confext. Allow an hour |
+| `just check` | `lint`, then `build` to `test-uki` below: most of what a pull request must pass. Only CI also boots the nvidia sysext, and the sealed images with a confext. Allow an hour |
 | `just build`, `just build-workstation` | build the images here, the server first |
 | `just chunk NAME` | splits a built one into layers by package, so an [update](docs/how-a-novatron-machine-works.md#5-day-2-keeping-it-current) downloads less. NAME is `fedora`, the server, or `workstation`. The image before it stays, without a name, until `sudo podman image prune` |
+| `just test-publish` | publishes two tiny images to a registry on this computer, and tries what must not get out: seconds |
 | `just test`, `just test-workstation` | boot them in a virtual machine and check them |
 | `just seal-uki NAME`, `just test-uki NAME output/uki/mok.der` | seal one for Secure Boot, with a test key, and boot that. The same names |
 | `just ext build NAME`, `just ext test NAME` | build and test one [sysext](docs/sysexts.md#build-and-test-one-by-hand) |

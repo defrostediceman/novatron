@@ -178,8 +178,9 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   in QEMU with Secure Boot (`just test`, `just test-uki`, `just test-workstation`), [seals](signing.md#sealed-images) them (`just seal-uki`) & on
   `main` publishes the nvidia sysext of their kernel first, if it isn't there yet, then the sealed images (`just publish`: signed with sigstore at a
   staging tag, then moved to `45` & named by its day). It runs weekly & on every push to `main`, but for one that only changes the other
-  sysexts. Each build takes the Fedora 45 base of that day. Beside that, `main` starts the arm64 server image once, by
-  emulation (`just test-arm64`): if that fails the run is red, but the images are published all the same.
+  sysexts. Each build takes the Fedora 45 base of that day. Before anything is published, `main` also
+  starts the arm64 server image once, by emulation (`just test-arm64`). What is published is what the build pushed, by its digest, & always
+  for both architectures: if one is missing, `45` stays as it is. A run that isn't of `main`'s newest commit for the images publishes nothing.
 - **What an update downloads.** An image is made of layers, & a machine downloads only those it doesn't have. `just chunk` splits
   each built image into up to 400 of them by package, with [chunkah](https://github.com/coreos/chunkah) & the recipe `chunk` of
   [defrostediceman/actions](https://github.com/defrostediceman/actions#bootc-images), so a layer changes when a

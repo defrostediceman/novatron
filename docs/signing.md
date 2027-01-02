@@ -36,9 +36,9 @@ signed.
   has booted, so new microcode loads one boot after the update that brings it. NVIDIA's driver settings, such as
   keeping nouveau away, belong to the [nvidia](sysexts.md#nvidia) sysext: nouveau is not in the initramfs, & the sysext's
   `modprobe.d` is merged before the root's udev loads drivers, so they apply only where its driver does.
-- arm64 is built & its UKI checked, but only amd64 is booted before an image is published: the arm64 runners have no KVM. On
-  `main` the arm64 server image is started once, slowly & without Secure Boot, but nothing waits for that. On arm64,
-  shim is signed only by Microsoft's 2023 certificate (see [Secure Boot](#secure-boot)).
+- On amd64 both images are booted with Secure Boot before they are published. The arm64 runners have no KVM: there the server is started
+  once, slowly & without Secure Boot, & publishing waits for that. The arm64 workstation is built & its UKI checked, but never started. On
+  arm64, shim is signed only by Microsoft's 2023 certificate (see [Secure Boot](#secure-boot)).
 - `just seal-uki` seals an image in two steps. The first is novatron's own: it puts shim, the signed systemd-boot, the add-ons & the
   PCR key's public half into `/usr`. The second is `seal` of
   [defrostediceman/actions](https://github.com/defrostediceman/actions#bootc-images): it makes the UKI in a stage of a Containerfile,
