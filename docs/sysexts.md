@@ -333,7 +333,7 @@ printf '[SysExt]\nImagePolicy=root=signed+absent:usr=signed+absent\n' | sudo tee
   `D0:4A:DB:C7:4E:39:FA:C1:3E:DE:99:95:F6:4F:E3:D1:48:0D:8F:44:4C:DB:B4:30:B0:A9:19:DA:29:BE:D4:22`.
 - The policy is for every sysext of the machine. One image that isn't signed, or by another key, stops them all from merging. The
   certificate of another key can go in the same folder.
-- systemd reads `/etc/verity.d` too, but stowah trusts only `/usr/lib/verity.d`.
+- A certificate in `/etc/verity.d` counts too, for systemd & for stowah since 0.3.0.
 
 ## homebrew
 

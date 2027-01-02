@@ -88,7 +88,7 @@ Four separate checks:
 |---|---|---|
 | shim, systemd-boot, UKI, add-ons | firmware & shim | Microsoft's CA, then the novatron MOK, enrolled once with `mokutil --import` |
 | NVIDIA kernel modules | the kernel, at load | the same MOK (module signing key), whose certificate is [nvidia/mok.crt](../nvidia/mok.crt) |
-| sysexts & confexts | `systemd-sysext`/`systemd-confext`, at merge | certificates in `/usr/lib/verity.d`, & the kernel's keyrings |
+| sysexts & confexts | `systemd-sysext`/`systemd-confext`, at merge | certificates in `/usr/lib/verity.d` & `/etc/verity.d`, & the kernel's keyrings |
 | container images & OCI artifacts | Podman, skopeo, bootc, stowah | sigstore keys |
 
 - **MOK.** Enrol [its certificate](install.md) once per machine.
@@ -105,7 +105,7 @@ Four separate checks:
   every machine checks its updates & sysexts from its first boot. An `/etc/containers/policy.json` would replace that
   file whole, so a machine that needs one must keep the novatron rule.
 - **stowah's own checks.** Every confext & sysext item needs a `key`; stowah verifies the sigstore signature, then mounts
-  the image under the machine's image policy with only `/usr/lib/verity.d` (what the next boot will see), checks SELinux
+  the image under the machine's image policy with only the certificates that the next boot will see, checks SELinux
   labels, merges it from `/run` & runs the item's `check`. Only then is it kept; a failure goes back to the previous
   version at once, & a crash before that comes back up on it. The `key` file must exist on the machine: novatron's,
   `/usr/share/pki/sigstore/novatron.pub`, is in the image.
