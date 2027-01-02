@@ -30,6 +30,8 @@ jobs:
       - uses: defrostediceman/actions/setup-podman@main
         with:
           version: "6"
+      # BASE's own files & programs get into the sysexts, which are signed later: so only a signed BASE
+      - run: just trust test-trust
       - uses: defrostediceman/actions/mkosi@88654a8dc579ec207bae2a294f6a3afa3128c61e
         with:
           run: each build test

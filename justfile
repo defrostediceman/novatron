@@ -1625,6 +1625,41 @@ ci-sealed arch:
             tests/output/test-user-x86-64/test-user.raw tests/keys/extension.crt
     done
 
+# From now on podman takes none of novatron's images without its signature. Not on your own computer: it replaces podman's rules
+[group('only CI')]
+trust:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ ${CI:-} ]] || {
+        echo "only for GitHub's machine" >&2; exit 1
+    }
+    jq -n --arg key "$PWD/cosign.pub" '{default: [{type: "insecureAcceptAnything"}], transports: {docker: {"ghcr.io/defrostediceman/novatron":
+        [{type: "sigstoreSigned", keyPath: $key, signedIdentity: {type: "matchRepository"}}]}}}' | sudo install -Dm644 /dev/stdin /etc/containers/policy.json
+    sudo install -Dm644 -t /etc/containers/registries.d fedora/system-files/usr/share/containers/registries.d/novatron.yaml
+
+# Look that podman here, yours & root's, refuses an unsigned image under novatron's name. A registry on this computer stands in for ghcr.io
+[group('only CI')]
+test-trust:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    conf=$(mktemp) registry=$(podman run -d --rm -p 127.0.0.1::5000 docker.io/library/registry:2)
+    trap 'podman rm -f "$registry" > /dev/null; rm -f "$conf"' EXIT
+    here=$(podman port "$registry" 5000)
+    printf '[[registry]]\nprefix = "ghcr.io/defrostediceman/novatron"\nlocation = "%s"\ninsecure = true\n' "$here" > "$conf"
+    image=$(printf 'FROM scratch\nLABEL unsigned=yes\n' | podman build -q -)
+    podman push -q --tls-verify=false "$image" "$here/unsigned"
+    podman rmi "$image" > /dev/null
+    for podman in podman "{{ podman }}"; do
+        ! said=$($podman --registries-conf "$conf" pull -q ghcr.io/defrostediceman/novatron/unsigned 2>&1) || {
+            echo "$podman took an unsigned image as novatron's" >&2; exit 1
+        }
+        # not for another reason, such as a registry that doesn't answer
+        grep -q "signature was required" <<< "$said" || {
+            echo "$said" >&2; exit 1
+        }
+    done
+    echo "ok   podman refuses an unsigned image under novatron's name"
+
 # Log in to the registry with TOKEN, & put EXTENSION_KEY & REGISTRY_KEY where publishing looks for them
 [group('only CI')]
 ci-keys:
