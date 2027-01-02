@@ -60,12 +60,12 @@ jobs:
           version: "6"
       - run: just build
       # `just chunk` & `just seal-uki` take these actions at this commit too
-      - uses: defrostediceman/actions/chunk@88654a8dc579ec207bae2a294f6a3afa3128c61e
+      - uses: defrostediceman/actions/chunk@c8fcd1a8795fe22e3e6eefd7688e894f10005865
         with:
           image: localhost/fedora-bootc:45
           root: "true"
       - run: just build-workstation
-      - uses: defrostediceman/actions/chunk@88654a8dc579ec207bae2a294f6a3afa3128c61e
+      - uses: defrostediceman/actions/chunk@c8fcd1a8795fe22e3e6eefd7688e894f10005865
         with:
           image: localhost/fedora-bootc-workstation:45
           root: "true"

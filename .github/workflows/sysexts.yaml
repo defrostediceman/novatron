@@ -32,7 +32,7 @@ jobs:
           version: "6"
       # BASE's own files & programs get into the sysexts, which are signed later: so only a signed BASE
       - run: just trust test-trust
-      - uses: defrostediceman/actions/mkosi@88654a8dc579ec207bae2a294f6a3afa3128c61e
+      - uses: defrostediceman/actions/mkosi@c8fcd1a8795fe22e3e6eefd7688e894f10005865
         with:
           run: each build test
       - run: just test-small-base
@@ -72,6 +72,6 @@ jobs:
           EXTENSION_KEY: ${{ secrets.EXT_SIGNING_KEY }}
           REGISTRY_KEY: ${{ secrets.SIGNING_PRIVATE_KEY }}
         run: just ci-keys
-      - uses: defrostediceman/actions/mkosi@88654a8dc579ec207bae2a294f6a3afa3128c61e
+      - uses: defrostediceman/actions/mkosi@c8fcd1a8795fe22e3e6eefd7688e894f10005865
         with:
           run: each publish
