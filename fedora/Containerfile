@@ -18,12 +18,12 @@ EOF
 
 RUN <<'EOF'
 set -euo pipefail
-commit=58079121e4f7d05b64eada0044ece541af2a9c2f
+commit=ae4532cb3bcaa5d2834e3e5f5dc12bde75eff086
 mkdir /tmp/s && cd /tmp/s
 # The archive, as raw.githubusercontent.com often answers 503 to GitHub's own runners
 curl -fsSL --retry 8 "https://github.com/defrostediceman/stowah/archive/$commit.tar.gz" | tar -xz --strip-components=1
 sha256sum -c <<SUMS
-8bb20dd5cce052fc7d2cf798accc02813b06c8739582041d00806dea840d1dc9  stowah
+d394329834d8deff1db53d979ddf4dc20a63f632897f058f89448a909b9cac27  stowah
 5faedad8608a27b2b41f868d1ced5c6fae8f6ec43522f4138fd112546449e380  systemd/stowah.service
 6b603931b9c0fa503c03f9ecc5f01766f86f62e8c730b998ad026a1e6106cc08  systemd/stowah.timer
 SUMS
