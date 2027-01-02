@@ -22,6 +22,9 @@ swtpm_setup --tpm-state "$t" --tpm2 --pcr-banks sha256 --ecc --createek --create
 [[ -x /usr/libexec/virtiofsd ]] # & shared folders
 # & Secure Boot with Microsoft's keys, which Fedora's firmware for arm64 doesn't have
 [[ $(uname -m) != x86_64 || -s /usr/share/edk2/ovmf/OVMF_VARS_4M.secboot.qcow2 ]]
+# the display that the page gives a guest
+[[ $(uname -m) == x86_64 ]] && display=virtio-vga || display=virtio-gpu-pci
+"qemu-system-$(uname -m)" -device help | grep "^name \"$display\"" > /dev/null
 # a backup, on an NFS share
 type restic mount.nfs4
 # novatron's colours & logo are what Cockpit serves by itself, & a machine's own logo goes before
