@@ -12,8 +12,6 @@ sysexts := registry + "/novatron/fedora/sysext"
 # `just strict=1 seal-uki NAME` seals an image that starts only if fs-verity guards its files. Not for what is published: a
 # machine that has started such an image takes no other kind from then on
 strict := ""
-# splits an image into layers, for `just chunk`. Renovate raises its version
-chunkah := "quay.io/coreos/chunkah:v0.7.1@sha256:71e593421c5de7dcc7c8c5c50e98d3bac572055a76f399f61a491d123c20a523"
 
 # root's podman keeps its state out of this user's XDG_RUNTIME_DIR, which sudo keeps on GitHub's runners, so this
 # user's podman can still run its containers after it
@@ -112,38 +110,39 @@ build-workstation *args:
 [group('for you')]
 chunk name:
     #!/usr/bin/env bash
-    # For another image, change `built`. Its Containerfile has to set SOURCE_DATE_EPOCH=0, & make a font cache as the workstation's
-    # does. Every build gives a file the same time, /usr too. systemd takes a newer /usr for an update, so a later layer has to
-    # `touch /usr`, as the one of seal-uki does.
+    # The image's Containerfile has to set SOURCE_DATE_EPOCH=0, & make a font cache as the workstation's does
     set -euo pipefail
     uki=$({{ just_executable() }} --justfile {{ justfile() }} _uki {{ name }})
-    read -r built _ <<< "$uki"
-    work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" chunk.XXXXXX)
-    trap 'sudo rm -rf "${work:?}"' EXIT
-    # what has to stay: the config, & the mode, owner, size, link target & capabilities of every file
-    show() {
-        {{ podman }} image inspect "$1" | jq '.[0] | .Architecture, .Config'
-        {{ podman }} run --rm --network=none --mount "type=image,src=$1,dst=/image" --entrypoint bash {{ chunkah }} -euo pipefail -c '
-            cd /image
-            find . -type d -printf "%M %U:%G %p\n" -o -printf "%M %U:%G %s %p %l\n" | LC_ALL=C sort
-            getcap -r . | LC_ALL=C sort'
+    IMAGE=${uki% *} {{ just_executable() }} --justfile {{ justfile() }} _bootc chunk
+
+# Run chunk or seal, of just/bootc.just in defrostediceman/actions, with root's podman. Their inputs are variables, so a key is on
+# no command line
+_bootc recipe:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    from=$({{ just_executable() }} --justfile {{ justfile() }} _actions chunk)
+    root=()
+    # sudo never passes TMPDIR on
+    (( $(id -u) == 0 )) || root=(sudo --preserve-env=IMAGE,OUT,ALLOW_MISSING_VERITY,SECUREBOOT_KEY,SECUREBOOT_CERT,PCR_KEY,PCR_PUBLIC_KEY,PODMAN_ARGS
+        env -u XDG_RUNTIME_DIR TMPDIR="${TMPDIR:-/var/tmp}")
+    "${root[@]}" {{ just_executable() }} --justfile "$from/just/shared.just" --working-directory . {{ recipe }}
+
+# The folder of defrostediceman/actions at the commit whose NAME, chunk or mkosi, CI uses. Or the clone that ACTIONS names, to try
+# a change to it
+_actions name:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -z ${ACTIONS:-} ]] || { echo "$ACTIONS"; exit; }
+    ref=$(grep -ohP 'defrostediceman/actions/{{ name }}@\K\w+' .github/workflows/*.yaml | sort -u)
+    [[ $ref =~ ^[0-9a-f]{40}$ ]] || { echo "the workflows must name one commit of defrostediceman/actions/{{ name }}, with all 40 digits, not:" $ref >&2; exit 1; }
+    to={{ quote(cache_directory()) }}/defrostediceman-actions/$ref
+    # The archive, as raw.githubusercontent.com often answers 503 to GitHub's own runners
+    [[ -d $to ]] || {
+        mkdir -p "${to%/*}" && new=$(mktemp -d "$to.XXXXXX")
+        curl -fsSL --retry 8 "https://github.com/defrostediceman/actions/archive/$ref.tar.gz" | tar -xzC "$new" --strip-components=1
+        mv -T "$new" "$to"
     }
-    show "$built" > "$work/before"
-    {{ podman }} image inspect "$built" > "$work/config.json"
-    # Each layer also holds the folders its files are in, so a new time of /usr/lib would make most layers new. With fewer
-    # layers than packages, some share one, & a package more or less regroups them: on the server that made 60 of 128 layers
-    # new, but 3 with a maximum of 400. podman mounts no more than 500
-    {{ podman }} run --rm --network=none --security-opt label=disable --mount "type=image,src=$built,dst=/image,rw=true" \
-        -v "$work:/work" --entrypoint bash {{ chunkah }} -euo pipefail -c '
-        find /image -type d -exec touch -d @0 {} +
-        chunkah build --rootfs /image --config /work/config.json --source-date-epoch 0 --max-layers 400 --output oci:/work/image'
-    new=$({{ podman }} pull -q "oci:$work/image")
-    show "$new" > "$work/after"
-    diff "$work/before" "$work/after" >&2 || { echo "chunking changed more than times in $built, above" >&2; exit 1; }
-    layers=$({{ podman }} image inspect "$new" | jq '.[0].RootFS.Layers | length')
-    (( layers > 64 )) || { echo "chunking made only $layers layers of $built" >&2; exit 1; }
-    {{ podman }} tag "$new" "$built"
-    echo "ok   $built has $layers layers, & the same config & files, by name, mode, owner & size"
+    echo "$to"
 
 # The built image NAME, fedora or workstation, then the repository it is published to, sealed with a UKI
 [private]
@@ -168,19 +167,18 @@ seal-uki name out="output/uki":
     uki=$({{ just_executable() }} --justfile {{ justfile() }} _uki {{ name }})
     read -r built _ <<< "$uki"
     sealed=${built%:*}:{{ sealed_tag }} signed=${built%:*}-signed-boot:{{ version }}
-    verity=--allow-missing-verity
     if [[ -n "{{ strict }}" ]]; then
-        verity=
         # an older bootc skips the check once fs-verity is taken off the image's own files, & it's the initramfs that checks
         {{ podman }} run --rm "$built" bash -euo pipefail -c 'v=$(rpm -q --qf "%{version}" bootc) f=/usr/lib/bootc/initramfs-setup
             [[ $(printf "%s\n" 1.17.5 "$v" | sort -V | head -n 1) == 1.17.5 ]] || { echo "strict needs bootc 1.17.5 or later: this image has $v" >&2; exit 1; }
             lsinitrd -f "$f" /usr/lib/modules/*/initramfs.img | cmp - "$f" || { echo "strict needs bootc $v in the initramfs too" >&2; exit 1; }'
     fi
     out=$(realpath -m "{{ out }}") keys=$(mktemp -d)
-    trap 'rm -rf -- "$keys"' EXIT
-    mkdir -p "$out" "$keys/EFI/Linux" "$keys/shim"
+    # sudo only for what a stopped podman leaves, so that the keys go even where sudo asks for a password
+    trap 'rm -rf -- "$keys" 2> /dev/null || sudo rm -rf -- "$keys"' EXIT
+    mkdir -p "$out" "$keys/shim"
     if [[ -n ${MOK_PRIVATE_KEY:-} ]]; then
-        base64 -d <<< "$MOK_PRIVATE_KEY" > "$keys/key"
+        (umask 077 && base64 -d <<< "$MOK_PRIVATE_KEY" > "$keys/key")
         cp nvidia/mok.crt "$keys/cert.pem"
     else
         echo "signing the UKI with a test key made for this build"
@@ -188,7 +186,7 @@ seal-uki name out="output/uki":
             -addext extendedKeyUsage=codeSigning -keyout "$keys/key" -out "$keys/cert.pem" 2> /dev/null)
     fi
     openssl x509 -in "$keys/cert.pem" -outform DER -out "$out/mok.der"
-    pcr=()
+    pcr=() pcr_key='' pcr_public=''
     if [[ -n ${PCR_PRIVATE_KEY:-} ]]; then
         (umask 077 && base64 -d <<< "$PCR_PRIVATE_KEY" > "$keys/pcr.key")
     elif [[ -z ${MOK_PRIVATE_KEY:-} ]]; then
@@ -200,7 +198,7 @@ seal-uki name out="output/uki":
     if [[ -e $keys/pcr.key ]]; then
         openssl pkey -in "$keys/pcr.key" -pubout -out "$keys/pcr.pem"
         cp "$keys/pcr.pem" "$out/pcr.pem"
-        pcr=(COPY pcr.pem /usr/lib/systemd/tpm2-pcr-public-key.pem)
+        pcr=(COPY pcr.pem /usr/lib/systemd/tpm2-pcr-public-key.pem) pcr_key=$(< "$keys/pcr.key") pcr_public=$keys/pcr.pem
     fi
     mkdir -p "$keys/addons"
     cp fedora/uki-addons.conf "$keys/addons.conf"
@@ -241,23 +239,10 @@ seal-uki name out="output/uki":
     # systemd does its work after an update, such as ldconfig, only if /usr is newer than before
     printf '%s\n' "FROM $signed" "RUN touch /usr" | {{ podman }} build --no-cache --security-opt label=disable -t "$signed" -
 
-    # bootc puts the digest of the image in /target & the arguments of its kargs.d on the command line, & ukify makes the UKI
-    {{ podman }} run --rm --security-opt label=disable --mount "type=image,src=$signed,dst=/target" -v "$keys:/keys" \
-        "$signed" bash -euo pipefail -c '
-        dnf -yq install --setopt=install_weak_deps=False sbsigntools systemd-ukify > /dev/null
-        uki=/keys/EFI/Linux/$(ls /usr/lib/modules).efi
-        pcr=()
-        [[ ! -e /keys/pcr.key ]] || pcr=(--pcr-private-key /keys/pcr.key --pcr-public-key /keys/pcr.pem)
-        bootc container ukify --rootfs /target $1 -- "${pcr[@]}" --signtool sbsign \
-            --secureboot-private-key /keys/key --secureboot-certificate /keys/cert.pem --output "$uki"
-        sbverify --cert /keys/cert.pem "$uki"
-        cmdline=$(ukify inspect "$uki" --section .cmdline:text)
-        echo "$cmdline"
-        # a ? before the digest makes fs-verity optional
-        if [[ -z $1 ]] && grep "composefs[^ ]*=?" <<< "$cmdline"; then echo "this UKI is not strict" >&2; exit 1; fi' - "$verity"
-    printf '%s\n' "FROM $signed" "COPY EFI /boot/EFI" > "$keys/Containerfile"
-    {{ podman }} build --security-opt label=disable -t "$sealed" -f "$keys/Containerfile" "$keys"
-    {{ podman }} run --rm "$sealed" bash -c 'ls /boot/EFI/Linux/*.efi'
+    # the UKI, with the digest of the image & the arguments of its kargs.d on the command line. seal checks what it made.
+    IMAGE=$signed OUT=$sealed ALLOW_MISSING_VERITY={{ if strict == "" { "1" } else { "''" } }} \
+        SECUREBOOT_KEY=$(< "$keys/key") SECUREBOOT_CERT=$keys/cert.pem PCR_KEY=$pcr_key PCR_PUBLIC_KEY=$pcr_public \
+        {{ just_executable() }} --justfile {{ justfile() }} _bootc seal
 
 # Boot the sealed image NAME in a VM with Secure Boot & check it. CERT is the mok.der seal-uki made
 [group('for you')]
@@ -1033,20 +1018,8 @@ test-workstation *exts:
 [no-cd]
 ext *args:
     #!/usr/bin/env bash
-    # The folder mkosi of defrostediceman/actions, at the commit CI uses. Or of the clone that ACTIONS names, to try a change to it
     set -euo pipefail
-    from=${ACTIONS:-}
-    if [[ -z $from ]]; then
-        ref=$(grep -ohP 'defrostediceman/actions/mkosi@\K\w+' {{ quote(justfile_directory()) }}/.github/workflows/*.yaml | sort -u)
-        [[ $ref =~ ^[0-9a-f]{40}$ ]] || { echo "the workflows must name one commit of defrostediceman/actions/mkosi, with all 40 digits, not:" $ref >&2; exit 1; }
-        from={{ quote(cache_directory()) }}/actions/$ref
-        # The archive, as raw.githubusercontent.com often answers 503 to GitHub's own runners
-        [[ -d $from ]] || {
-            mkdir -p "${from%/*}" && new=$(mktemp -d "$from.XXXXXX")
-            curl -fsSL --retry 8 "https://github.com/defrostediceman/actions/archive/$ref.tar.gz" | tar -xzC "$new" --strip-components=1 "actions-$ref/mkosi"
-            mv -T "$new" "$from"
-        }
-    fi
+    from=$({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _actions mkosi)
     exec {{ quote(just_executable()) }} -f "$from/mkosi/justfile" -d . {{ args }}
 
 # Merge cockpit & small-base, once both are built, on Fedora's own bootc image, which has less than novatron's: no library may be missing

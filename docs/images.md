@@ -84,15 +84,8 @@ The minimal Fedora bootc system, changed in these ways:
 - Login shells also read `/usr/lib/profile.d/*.sh`, so a sysext, which cannot reach `/etc/profile.d`, can add to them.
 - Home directories under `/var/home` get the right SELinux labels.
 
-It has no users, passwords, SSH keys or registry logins: those are [the machine's own](install.md). An image of your own can
-start from it, or from the workstation. Take the UKI out, as it starts the unchanged image alone:
-
-```dockerfile
-FROM ghcr.io/defrostediceman/novatron/fedora/server:45
-RUN rm -rf /boot/EFI
-COPY system-files/ /
-RUN bootc container lint
-```
+It has no users, passwords, SSH keys or registry logins: those are [the machine's own](install.md). You can build
+[your own image](your-own-image.md) on it, or on the workstation.
 
 ## The audit log
 
