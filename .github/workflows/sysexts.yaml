@@ -39,7 +39,7 @@ jobs:
           sudo apt-get -qq update
           sudo apt-get -qq install -y --no-install-recommends ovmf qemu-system-x86 >/dev/null
           sudo chmod 666 /dev/kvm
-          for n in cockpit homebrew workstation; do just boot "$n"; done
+          for n in cockpit homebrew workstation wireshark; do just boot "$n"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.runner }}

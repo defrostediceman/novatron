@@ -1,0 +1,33 @@
+#!/bin/bash
+# mkosi runs this last, on the files of this sysext alone
+set -euo pipefail
+cd "$BUILDROOT"
+
+# The packages bring three times as much: a browser's video formats, QML, X11. Aurora has some of these itself, & a file here would
+# hide its own. So only this stays. `test` fails if Wireshark needs another library
+cat > /tmp/keep << 'EOF'
+usr/bin/(wireshark|tshark|sharkd|dumpcap|capinfos|captype|editcap|mergecap|mmdbresolve|randpkt|rawshark|reordercap|text2pcap)
+usr/lib/(extension-release\.d/.+|systemd/system/.*wireshark.*|sysusers\.d/wireshark\.conf|udev/rules\.d/.*wireshark.*)
+usr/lib64/wireshark/.+
+usr/lib64/lib(wireshark|wiretap|wsutil)\.so.*
+usr/lib64/libQt6(Core|Core5Compat|DBus|Gui|Multimedia|Network|PrintSupport|Svg|WaylandClient|Widgets)\.so.*
+usr/lib64/lib(OpenGL|b2|bcg729|cares|double-conversion|ibverbs|maxminddb|pcap|pcre2-16|smi|snappy|speexdsp)\.so.*
+usr/lib64/qt6/plugins/(platforms/lib(qwayland|qoffscreen)|wayland-shell-integration/libxdg-shell)\.so
+usr/lib64/qt6/plugins/(wayland-decoration-client|iconengines|imageformats|platformthemes|platforminputcontexts|printsupport)/.+
+usr/share/(mibs|wireshark)/.+
+usr/share/licenses/(bcg729|c-ares|double-conversion|libb2|libmaxminddb|libpcap|qt6-.*|rdma-core-common|snappy|speexdsp|wireshark-cli)/.+
+usr/share/man/man[0-9]/.*(shark|cap|mmdbresolve|randpkt).*
+usr/share/(applications|metainfo|icons/hicolor/256x256/apps)/org\.wireshark\..+
+EOF
+find usr ! -type d | grep -vxEf /tmp/keep | xargs -d '\n' rm
+rm usr/lib64/wireshark/plugins/*/codecs/ilbc.so # its library is one that Aurora has
+find usr -type d -empty -delete
+
+# GNOME takes the OS's list of icons as complete, & this one isn't on it. It looks in pixmaps next, which has none
+mkdir -p usr/share/pixmaps
+ln -srt usr/share/pixmaps usr/share/icons/hicolor/256x256/apps/*
+
+# A sysext can't say which group or capabilities a file has: wireshark-dumpcap.service makes a copy that has them
+mkdir -p usr/libexec/wireshark
+install -m 0755 usr/bin/dumpcap usr/libexec/wireshark/dumpcap
+ln -sf /var/lib/wireshark/dumpcap usr/bin/dumpcap
