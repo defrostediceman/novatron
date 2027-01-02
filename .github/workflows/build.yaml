@@ -20,7 +20,7 @@ jobs:
     outputs:
       skip: ${{ steps.scope.outputs.skip }}
     steps:
-      # a pull request is checked out merged into main, so its changes are those since the commit before
+      # the two last commits, for ci-scope
       - uses: defrostediceman/actions/checkout@main
         with:
           fetch-depth: "2"
@@ -31,9 +31,7 @@ jobs:
       # A pull request for documents, lint or sysexts alone doesn't need the images built. Main always builds them, as it publishes them
       - id: scope
         if: github.event_name == 'pull_request'
-        run: |
-          if git diff --quiet HEAD^ HEAD -- . ':!README.md' ':!LICENSE' ':!docs' ':!renovate.json' \
-              ':!lint' ':!.githooks' ':!.editorconfig' ':!extensions' ':!.github/workflows/sysexts.yaml'; then echo "skip=true" | tee -a "$GITHUB_OUTPUT"; fi
+        run: just ci-scope
   build:
     needs: lint
     if: "!needs.lint.outputs.skip"
@@ -75,28 +73,16 @@ jobs:
       - run: just workstation-check
       # The arm64 runners have no KVM.
       - if: matrix.arch == 'amd64'
-        run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends ovmf qemu-system-x86 >/dev/null
-          sudo chmod 666 /dev/kvm
-          just test
+        run: just ci-qemu test
       # The nvidia sysext for this build's kernel: x86-64 only, as NVIDIA's driver is. One that is published & made of the
       # same is only booted
       - if: matrix.arch == 'amd64'
         id: nvidia
-        run: |
-          just nvidia-fetch
-          if [ -e output/nvidia.raw ]; then
-              just test-workstation output/nvidia.raw keys/extension.crt nvidia/extensions/nvidia/test
-              mkdir -p nvidia/output && touch nvidia/output/published
-          else echo "build=true" >> "$GITHUB_OUTPUT"; fi
+        run: just ci-nvidia-fetch
       - if: steps.nvidia.outputs.build
         env:
           MOK_PRIVATE_KEY: ${{ secrets.MOK_PRIVATE_KEY }}
-        run: |
-          trap 'rm -f nvidia/mok.key' EXIT
-          [ -z "$MOK_PRIVATE_KEY" ] || (umask 077 && base64 -d <<< "$MOK_PRIVATE_KEY" > nvidia/mok.key)
-          just nvidia build
+        run: just ci-nvidia-build
       # This runs what is in the sysext, as root. So only where there are no keys: on main it runs in the VM alone
       - if: steps.nvidia.outputs.build && env.CAN_SIGN_MODULES != 'true'
         run: just nvidia test
@@ -109,23 +95,14 @@ jobs:
           name: nvidia
           path: nvidia/output
           retention-days: 30 # as long as a job can be run again
-      # a machine's confext, as a sealed install gets one, signed with a key made for this
       - if: matrix.arch == 'amd64'
-        working-directory: tests
-        run: |
-          just ext keygen
-          just ext build test-user
-          just ext sign test-user
+        run: just ci-confext
       # the base & the workstation sealed with a UKI signed with the MOK (a test key's in a pull request), each
       # booted with Secure Boot & the confext: amd64 only, as the arm64 runners have no KVM
       - env:
           MOK_PRIVATE_KEY: ${{ secrets.MOK_PRIVATE_KEY }}
           PCR_PRIVATE_KEY: ${{ secrets.PCR_PRIVATE_KEY }}
-        run: |
-          for name in workstation fedora; do
-              just seal-uki "$name" "$RUNNER_TEMP/uki-$name"
-              [ "${{ matrix.arch }}" != amd64 ] || just test-uki "$name" "$RUNNER_TEMP/uki-$name/mok.der" tests/output/test-user-x86-64/test-user.raw tests/keys/extension.crt
-          done
+        run: just ci-sealed ${{ matrix.arch }}
       # Nothing is pushed until it can be signed.
       - if: github.ref == 'refs/heads/main' && env.CAN_SIGN == 'true'
         env:
@@ -149,10 +126,7 @@ jobs:
       - uses: defrostediceman/actions/setup-podman@main
         with:
           version: "6"
-      - run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends ipxe-qemu qemu-efi-aarch64 qemu-system-arm >/dev/null
-          just test-arm64 "ghcr.io/defrostediceman/novatron/fedora/server:45-$GITHUB_SHA-arm64"
+      - run: just ci-qemu test-arm64 "ghcr.io/defrostediceman/novatron/fedora/server:45-$GITHUB_SHA-arm64"
   # The one check main requires: whatever the change needed passed, & nothing it needed was skipped
   ci:
     if: always()
@@ -183,17 +157,4 @@ jobs:
           TOKEN: ${{ github.token }}
           EXTENSION_KEY: ${{ secrets.EXT_SIGNING_KEY }}
           REGISTRY_KEY: ${{ secrets.SIGNING_PRIVATE_KEY }}
-        run: |
-          [ -n "$REGISTRY_KEY" ] || { echo "::warning::not published: the SIGNING_PRIVATE_KEY secret is not set"; exit 0; }
-          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
-          umask 077
-          printf '%s\n' "$EXTENSION_KEY" > keys/extension.key
-          printf '%s\n' "$REGISTRY_KEY" > keys/registry.key
-          # the nvidia sysext first, so a machine never updates to a kernel with no driver
-          if [ ! -e nvidia/output/published ]; then
-              just _nvidia-key
-              version=$(just nvidia-version)
-              (cd nvidia && EXT_VERSION=$version just ext publish nvidia)
-          fi
-          just publish workstation "$GITHUB_SHA" keys/registry.key
-          just publish fedora "$GITHUB_SHA" keys/registry.key
+        run: just ci-publish "$GITHUB_SHA"

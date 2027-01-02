@@ -36,11 +36,7 @@ jobs:
       - run: just test-small-base
       # These are booted too. The arm64 runners have no KVM
       - if: matrix.runner == 'ubuntu-latest'
-        run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends ovmf qemu-system-x86 >/dev/null
-          sudo chmod 666 /dev/kvm
-          for n in cockpit homebrew workstation wireshark; do just boot "$n"; done
+        run: just ci-qemu ci-boot
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.runner }}
@@ -73,11 +69,7 @@ jobs:
           TOKEN: ${{ github.token }}
           EXTENSION_KEY: ${{ secrets.EXT_SIGNING_KEY }}
           REGISTRY_KEY: ${{ secrets.SIGNING_PRIVATE_KEY }}
-        run: |
-          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-          umask 077
-          printf '%s\n' "$EXTENSION_KEY" > keys/extension.key
-          printf '%s\n' "$REGISTRY_KEY" > keys/registry.key
+        run: just ci-keys
       - uses: defrostediceman/actions/mkosi@fa4a7e9fe8f1e63a67a007953f3870d4e3b6f6cc
         with:
           run: each publish

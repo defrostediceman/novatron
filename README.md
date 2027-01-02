@@ -103,8 +103,8 @@ Everything else runs in containers. `just` lists every command.
 | Command | What it does |
 |---|---|
 | `just hooks` | once, after cloning: runs `just lint` before every commit (`git commit --no-verify` skips it) |
-| `just lint` | finds mistakes in the scripts, the tests, the workflows and the links between pages: seconds |
-| `just fmt` | puts the scripts and the justfile in the one format |
+| `just lint` | finds mistakes in the scripts, the recipes, the tests, the workflows and the links between pages: seconds |
+| `just fmt` | puts the scripts and the justfile in the one format. What `lint` says of the shell inside a recipe is to change by hand |
 | `just check` | `lint`, then the next four rows: most of what a pull request must pass. Only CI also boots the nvidia sysext, and the sealed images with a confext. Allow an hour |
 | `just build`, `just build-workstation` | build the images here, the server first |
 | `just chunk NAME` | splits a built one into layers by package, so an [update](docs/how-a-novatron-machine-works.md#5-day-2-keeping-it-current) downloads less. NAME is `fedora`, the server, or `workstation`. The image before it stays, without a name, until `sudo podman image prune` |
