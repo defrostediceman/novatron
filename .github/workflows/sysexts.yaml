@@ -30,7 +30,7 @@ jobs:
       - uses: defrostediceman/actions/setup-podman@main
         with:
           version: "6"
-      - uses: defrostediceman/actions/mkosi@fa4a7e9fe8f1e63a67a007953f3870d4e3b6f6cc
+      - uses: defrostediceman/actions/mkosi@88654a8dc579ec207bae2a294f6a3afa3128c61e
         with:
           run: each build test
       - run: just test-small-base
@@ -70,6 +70,6 @@ jobs:
           EXTENSION_KEY: ${{ secrets.EXT_SIGNING_KEY }}
           REGISTRY_KEY: ${{ secrets.SIGNING_PRIVATE_KEY }}
         run: just ci-keys
-      - uses: defrostediceman/actions/mkosi@fa4a7e9fe8f1e63a67a007953f3870d4e3b6f6cc
+      - uses: defrostediceman/actions/mkosi@88654a8dc579ec207bae2a294f6a3afa3128c61e
         with:
           run: each publish
