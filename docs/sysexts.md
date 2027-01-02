@@ -17,6 +17,7 @@ A sysext adds programs to `/usr` without a new image. Each is a folder in [exten
 | [`firmware`](#network-firmware-bench--hardware) | a machine on real hardware: the server image has no firmware |
 | [`hardware`](#network-firmware-bench--hardware) | a machine on real hardware: its network cards, PCI devices, board and interrupts, and [firmware updates](#firmware-updates) |
 | [`bench`](#network-firmware-bench--hardware) | a hardware bench: phones and boards over USB, SD cards through a USB-SD-Mux, arm64 containers on an x86-64 machine |
+| [`wireshark`](#wireshark) | Wireshark, for the workstation or Aurora: looks at network traffic, and captures it without root |
 | [`sudo`](#sudo) | a real `sudo`, for a machine whose scripts call it. The others have `run0` |
 
 A machine names the ones it wants in its [stowah](https://github.com/defrostediceman/stowah) configuration, and stowah keeps
@@ -80,7 +81,7 @@ just ext each build test    # builds and tests all of them, but nvidia
 [sysexts.yaml](../.github/workflows/sysexts.yaml) names, so both are always the same version. For a newer one, change the commit there,
 in both places. To try a change to that folder, name your clone: `ACTIONS=~/actions just ext build network`.
 
-`cockpit`, `homebrew` and `workstation` can also be booted in a virtual machine, which shows whether SELinux and the services
+`cockpit`, `homebrew`, `workstation` and `wireshark` can also be booted in a virtual machine, which shows whether SELinux and the services
 agree. That needs KVM, QEMU and OVMF:
 
 ```sh
@@ -96,7 +97,7 @@ For workstation, the last two are `just build && just build-workstation` and
 ## How a change reaches the machines
 
 A pull request that touches `extensions/` starts the workflow [Sysexts](../.github/workflows/sysexts.yaml). It builds and tests
-every sysext on both architectures, and boots those three on x86-64. On `main` it then signs and publishes them. It also runs
+every sysext on both architectures, and boots those four on x86-64. On `main` it then signs and publishes them. It also runs
 every night, for Fedora's updates. One that comes out the same isn't published again, so machines download only what changed. If
 one fails, none is published until it is fixed.
 
@@ -487,6 +488,23 @@ run0 fwupdmgr update        # installs it. It asks first
   change them. For its own, a machine's confext has a copy of that folder's content in `/etc`, &
   `/etc/systemd/system/fwupd.service.d/20-own.conf` with `[Service]` & `Environment=FWUPD_SYSCONFDIR=/etc`.
 - **On the workstation** it does no harm: the files are the same, but `/etc/fwupd` is no longer read.
+
+## wireshark
+
+[Wireshark](https://www.wireshark.org) from Fedora, with `tshark` and its other tools, for the [workstation](images.md#workstation) and for Aurora, beside
+[`desktop`](#desktop). Its Flatpak can't capture.
+
+- **Who may capture:** the members of the group `wireshark`, and root. Everyone else can open saved files. The group comes with the sysext, empty.
+  A machine puts its user there in its confext, in `/etc/sysusers.d/20-wireshark.conf`, with `m USER wireshark`. By hand it is
+  `run0 usermod -aG wireshark USER`. Both count from the next login on. Any program that such a user runs can then read the machine's traffic.
+- **How:** only `dumpcap` captures. A sysext has neither its group nor its capabilities, so `wireshark-dumpcap.service` copies it to
+  `/var/lib/wireshark`, with both, at each start and each merge. `/usr/bin/dumpcap` is a link to that.
+- **Libraries:** the packages ask for much that Wireshark doesn't use, such as video formats, and Aurora has some of that itself.
+  [mkosi.finalize](../extensions/wireshark/mkosi.finalize) names what stays. Of that only `libsnappy`, which Wireshark can't start without, is in
+  Aurora too: the same one, as both are Fedora 45's. Left out are X11, so no `ssh -X`, and iLBC, a codec for calls.
+- **To open captures with a double-click,** choose Wireshark once in Files, or name it in the confext's `/etc/xdg/mimeapps.list`. The list of
+  programs for each type of file is the OS's, and one here would hide it.
+- **USB traffic** needs the group `usbmon` and `run0 modprobe usbmon`. It includes what is typed on a USB keyboard.
 
 ## sudo
 

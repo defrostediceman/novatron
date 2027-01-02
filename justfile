@@ -1091,7 +1091,7 @@ nvidia-fetch:
     echo "$image is not published as version $version yet: build it"
     EOF
 
-# Boot a sysext built here in a VM of the published image & check it: cockpit, homebrew, workstation or nvidia
+# Boot a sysext built here in a VM of the published image & check it: cockpit, homebrew, workstation, wireshark or nvidia
 [group('for you')]
 boot name:
     #!/usr/bin/env bash
@@ -1173,9 +1173,9 @@ boot name:
     case $name in
         cockpit) from="{{ image }}" runtime=$cockpit_runtime at_boot=$cockpit_at_boot ;;
         homebrew) from="{{ image }}" runtime=$homebrew_runtime at_boot=$homebrew_at_boot ;;
-        workstation) from="{{ workstation }}" ;;
+        workstation | wireshark) from="{{ workstation }}" ;;
         nvidia) from="{{ workstation }}" && cd nvidia ;;
-        *) echo "boot: cockpit, homebrew, workstation or nvidia, not $name" >&2; exit 1 ;;
+        *) echo "boot: cockpit, homebrew, workstation, wireshark or nvidia, not $name" >&2; exit 1 ;;
     esac
     work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" boot.XXXXXX) tested=localhost/boot-$name
     vm=

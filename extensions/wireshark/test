@@ -1,0 +1,16 @@
+[[ $(wireshark --version) == "Wireshark "* && $(tshark --version) == "TShark "* ]]
+# It opens its window, with Wayland's part of Qt there too
+QT_QPA_PLATFORM=offscreen timeout 10 wireshark > /tmp/window 2>&1 || [[ $? == 124 ]]
+# Each library that it needs is there
+! grep -E '^/usr/(bin|lib64|libexec)/' /files | xargs ldd 2> /dev/null | grep 'not found' || exit 1
+# GNOME's lists of icons & of the programs for each type of file must stay the OS's own
+! grep -E '/(icon-theme|mimeinfo|mime)\.cache$' /files || exit 1
+
+# dumpcap as the service makes it: for the group alone
+unit=/usr/lib/systemd/system/wireshark-dumpcap.service
+# On a machine the service did it
+[[ -d /run/systemd/system ]] || { mkdir -p /var/lib/wireshark && sed -n 's/^ExecStart=//p' $unit | bash -e; }
+[[ $(stat -Lc '%U %G %a' /usr/bin/dumpcap) == "root wireshark 750" ]]
+[[ $(getcap /var/lib/wireshark/dumpcap) == *" cap_net_admin,cap_net_raw=ep" ]]
+runuser -u nobody -G wireshark -- dumpcap -D | grep -w lo
+! runuser -u nobody -- dumpcap -D || exit 1

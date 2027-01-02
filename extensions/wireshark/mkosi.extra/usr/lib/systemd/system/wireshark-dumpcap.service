@@ -1,0 +1,17 @@
+# Only the group wireshark may capture packets, with this copy of dumpcap, as Fedora's package has it: a sysext has neither its
+# group, whose number differs from machine to machine, nor its capabilities. /var, as programs in /run get none either.
+# Made anew at each boot & each merge, so it is never older than the sysext
+[Unit]
+Description=Let the group wireshark capture packets
+
+[Service]
+Type=oneshot
+StateDirectory=wireshark
+# at boot the group is there already, but not after a merge at runtime
+ExecStart=systemd-sysusers /usr/lib/sysusers.d/wireshark.conf
+ExecStart=install -g wireshark -m 0750 /usr/libexec/wireshark/dumpcap /var/lib/wireshark/dumpcap.new
+ExecStart=setcap cap_net_admin,cap_net_raw=ep /var/lib/wireshark/dumpcap.new
+ExecStart=mv /var/lib/wireshark/dumpcap.new /var/lib/wireshark/dumpcap
+
+[Install]
+WantedBy=multi-user.target
