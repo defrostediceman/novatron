@@ -31,12 +31,21 @@ FROM image
 COPY --from=uki /out /boot/EFI/Linux
 ```
 
-Put it in an empty folder as `Containerfile`. Then, with podman 5 or later:
+Put it in an empty folder as `Containerfile`; for a desktop, with `workstation:45` in the first line. Then build it with podman 5 or
+later, on a computer with the same kind of processor as your machines. `REGISTRY` is where you keep images, such as `ghcr.io/YOU`:
 
 ```sh
 podman build --pull=newer -t REGISTRY/my-server:45 .   # not signed: for Secure Boot off. With it on, see below
+podman login REGISTRY                                  # the first time
 podman push REGISTRY/my-server:45
-run0 bootc switch --apply REGISTRY/my-server:45         # on the machine. It reboots
+```
+
+On the machine, the last line takes it & reboots. The first is for a private image, as a new one on ghcr.io is. It puts a login where bootc
+looks for one, in a file that only root can read:
+
+```sh
+run0 podman login --authfile /etc/ostree/auth.json REGISTRY
+run0 bootc switch --apply REGISTRY/my-server:45
 ```
 
 The machine now takes its updates from you, not from here: build & push again to pass on novatron's. `run0 bootc rollback --apply`
@@ -54,14 +63,19 @@ Only you can sign your UKI, as novatron's key is not published. So you need a ke
    openssl x509 -in my.crt -outform DER -out my.der
    ```
 
-2. Before the switch, run `run0 mokutil --import my.der` on each machine, reboot & approve it on its screen, as [when it was
-   installed](install.md). Keep novatron's approved too: systemd-boot, the UKI add-ons & the NVIDIA driver in your image are still
-   signed with that one.
-3. Build it signed. The secrets get into no layer. After a change of the key, add `--no-cache`, as podman doesn't notice that:
+2. Before the switch, copy `my.der` to each machine, run `run0 mokutil --import my.der` there, reboot & approve it on its screen, as
+   [when it was installed](install.md), step 4. Keep novatron's approved too: systemd-boot & the UKI add-ons in your image, & the
+   NVIDIA sysext, are still signed with that one.
+3. Build it signed, then push & switch as above. The secrets get into no layer. After a change of the key, add `--no-cache`, as podman
+   doesn't notice that:
 
    ```sh
    podman build --pull=newer --secret id=key,src=my.key --secret id=cert,src=my.crt -t REGISTRY/my-server:45 .
    ```
 
 **Secrets sealed to the TPM** with [novatron's PCR key](signing.md#sealed-images), such as the registry login, don't open under your UKI,
-which that key didn't sign. Have the login at hand, & seal it again after the switch, with `--with-key=tpm2`.
+which that key didn't sign. Have the login at hand, & after the switch seal it again. That is without novatron's key, so to Secure Boot's state alone:
+
+```sh
+run0 systemd-creds encrypt --with-key=tpm2 --tpm2-pcrs=7 --name=stowah.registry LOGIN-FILE /etc/credstore.encrypted/stowah.registry
+```
