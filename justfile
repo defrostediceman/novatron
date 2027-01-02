@@ -1307,6 +1307,8 @@ boot name:
     check "brew runs for a user, from a login shell" bash -c 'runuser -l tester -c "brew --version" | grep "^Homebrew "'
     check "& as linuxbrew" bash -c 'cd / && runuser -u linuxbrew -- /home/linuxbrew/.linuxbrew/bin/brew --version | grep "^Homebrew "'
     check "root's brew updates it, as linuxbrew" bash -c 'cd /root && /usr/bin/brew update'
+    # with a brew that says who runs it
+    check "root's lookups run as linuxbrew too" bash -c 'b=/home/linuxbrew/.linuxbrew/bin/brew; mv $b $b.real && printf "#!/bin/sh\nid -un\n" | install -m 0755 /dev/stdin $b; out=$(cd / && /usr/bin/brew list); mv -f $b.real $b; echo "$out"; [ "$out" = linuxbrew ]'
     printf '%s\n' 'brew "hello"' > /etc/Brewfile
     mkdir -p /etc/stowah
     printf '%s\n' '[brew.tools]' 'file = "/etc/Brewfile"' 'user = "linuxbrew"' > /etc/stowah/config.toml
