@@ -1,5 +1,4 @@
 *.key
 *.private
-.test.sh
 output/
 tests/keys/

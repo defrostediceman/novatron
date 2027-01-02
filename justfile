@@ -31,16 +31,17 @@ check: lint build (chunk "fedora") build-workstation (chunk "workstation") works
 
 _sealed name: (seal-uki name) (test-uki name "output/uki/mok.der")
 
-# Find mistakes in every script, the tests, the workflows & the links between pages: takes seconds
+# Find mistakes in every script, the shell in every recipe, the tests, the workflows & the links between pages: takes seconds
 [group('for you')]
-lint: _tools _lint-keys _lint-vm-tests
+lint: _tools _lint-keys
     @{{ tools }} bash -c 'shellcheck -x -s bash $(shfmt -f .) {{ sysext_scripts }}'
     @{{ tools }} bash -c 'shfmt -d . {{ sysext_scripts }} && just --fmt --check' || { echo "To fix the format: just fmt" >&2; exit 1; }
+    @{{ tools }} just _recipes
     @{{ tools }} actionlint .github/workflows/*
     @{{ tools }} lychee -q --offline --include-fragments README.md docs
     @echo "lint: ok"
 
-# Put every script & this file in the one format
+# Put every script & this file in the one format. What `lint` says of the shell inside a recipe is to change by hand
 [group('for you')]
 fmt: _tools
     @{{ tools }} bash -c 'shfmt -w . {{ sysext_scripts }} && just --fmt'
@@ -59,40 +60,49 @@ _lint-keys:
     #!/usr/bin/env bash
     set -euo pipefail
     for copy in keys/registry.pub fedora/system-files/usr/share/pki/sigstore/novatron.pub; do
-        cmp cosign.pub "$copy" || { echo "$copy must be a copy of cosign.pub" >&2; exit 1; }
+        cmp cosign.pub "$copy" || {
+            echo "$copy must be a copy of cosign.pub" >&2; exit 1
+        }
     done
     for f in {,nvidia/}extensions/*/mkosi.conf; do
-        [[ -s ${f%/*}/test ]] || { echo "there is no ${f%/*}/test" >&2; exit 1; }
+        [[ -s ${f%/*}/test ]] || {
+            echo "there is no ${f%/*}/test" >&2; exit 1
+        }
     done
 
-# The scripts of the recipes that boot a VM, & the checks they hold, each as the script it becomes on the machine
-_lint-vm-tests: _tools
+# The shell inside every recipe, as `shfmt -f` doesn't find it, & each list of checks for a VM, as the script it becomes on the
+# machine. A {{ }} becomes a word, & two after a ", else shellcheck takes a variable set to it for safe without quotes
+[private]
+_recipes:
     #!/usr/bin/env bash
+    # shellcheck disable=SC2013,SC2016
     set -euo pipefail
-    trap 'rm -f .test.sh .test-workstation.sh .test-arm64.sh .boot.sh .checks-*.sh' EXIT
-    {{ just_executable() }} --show test | sed '1,/^test:$/d; s/^    //' > .test.sh
-    {{ just_executable() }} --show test-workstation | sed '1,/^test-workstation /d; s/^    //' > .test-workstation.sh
-    {{ just_executable() }} --show test-arm64 | sed '1,/^test-arm64 /d; s/^    //' > .test-arm64.sh
-    {{ just_executable() }} --show boot | sed '1,/^boot /d; s/^    //' > .boot.sh
-    bash -c "$(sed '/^image=/,$d' .test.sh)"'
-        for v in on_first_boot with_secure_boot with_confext with_signed_extensions at_boot recovered; do
-            printf "%s\n" "#!/usr/bin/env bash" "$(< tests/on-machine.sh)" "${!v}" "exit \"\$fail\"" > ".checks-$v.sh"
-        done'
-    bash -c "$(sed '/^exts=/,$d' .test-workstation.sh)"'
-        for v in booted with_exts; do
-            printf "%s\n" "#!/usr/bin/env bash" "$(< tests/on-machine.sh)" "${!v}" "exit \"\$fail\"" > ".checks-workstation-$v.sh"
-        done'
-    bash -c "$(sed '/^name=/,$d' .boot.sh)"'
-        for v in cockpit_runtime cockpit_at_boot homebrew_runtime homebrew_at_boot; do
-            printf "%s\n" "#!/usr/bin/env bash" "$(< tests/on-machine.sh)" "${!v}" "exit \"\$fail\"" > ".checks-$v.sh"
-        done'
-    # of test-uki the checks alone, as shellcheck can't read the rest
-    bash -c "$({{ just_executable() }} --show test-uki | sed -n 's/^    //; /^ *read -r -d/,/^EOF$/p')"'
-        for v in first_boot second_boot late_merge; do
-            printf "%s\n" "#!/usr/bin/env bash" "$(< tests/on-machine.sh)" "${!v}" "exit \"\$fail\"" > ".checks-uki-$v.sh"
-        done'
-    {{ tools }} shellcheck -x .test.sh .test-workstation.sh .test-arm64.sh .boot.sh
-    {{ tools }} bash -c 'shellcheck -e SC2016,SC2024,SC2154,SC2329 .checks-*.sh'
+    dir=$(mktemp -d)
+    just --dump --dump-format json > "$dir/.json"
+    cp .editorconfig "$dir"
+    mkdir "$dir/checks"
+    cd "$dir"
+    names=$(jq -er '.recipes[] | select(.body != []).name' .json)
+    for name in $names; do
+        # A line is a list of text & of lists, which are what just puts in. Before a command, @ & - are just's too
+        # shellcheck disable=SC2094 # .json isn't one of the names
+        jq -er --arg name "$name" '.recipes[$name] | (if .shebang then "" else "^[@-]+" end) as $sigil
+            | .body[] | map(strings // "just_value") | join("") | gsub("\"just_value"; "\"just value") | sub($sigil; "")' .json > "$name"
+    done
+    for name in $names; do
+        for list in $(sed -n "s/^ *read -r -d '' \(.*\) << 'EOF' || true$/\1/p" "$name"); do
+            {
+                cat _on-machine
+                sed "1,/^ *read -r -d '' $list /d; /^EOF$/,\$d" "$name"
+                echo 'exit "$fail"'
+            } > "checks/$name.$list"
+        done
+    done
+    # shellcheck disable=SC2086 # no name has a space
+    shellcheck -x -s bash $names
+    shellcheck -s bash -e SC2016,SC2024,SC2154,SC2329 checks/*
+    # shellcheck disable=SC2046 # the other recipes have a whole command on a line
+    shfmt -d $(jq -er '.recipes[] | select(.shebang).name' .json)
 
 # Build the server image, for this computer's architecture. ARGS go to podman
 [group('for you')]
@@ -123,7 +133,8 @@ _bootc recipe:
     from=$({{ just_executable() }} --justfile {{ justfile() }} _actions chunk)
     root=()
     # sudo never passes TMPDIR on
-    (( $(id -u) == 0 )) || root=(sudo --preserve-env=IMAGE,OUT,ALLOW_MISSING_VERITY,SECUREBOOT_KEY,SECUREBOOT_CERT,PCR_KEY,PCR_PUBLIC_KEY,PODMAN_ARGS
+    # shellcheck disable=SC2054 # the names are one argument
+    (($(id -u) == 0)) || root=(sudo --preserve-env=IMAGE,OUT,ALLOW_MISSING_VERITY,SECUREBOOT_KEY,SECUREBOOT_CERT,PCR_KEY,PCR_PUBLIC_KEY,PODMAN_ARGS
         env -u XDG_RUNTIME_DIR TMPDIR="${TMPDIR:-/var/tmp}")
     "${root[@]}" {{ just_executable() }} --justfile "$from/just/shared.just" --working-directory . {{ recipe }}
 
@@ -132,9 +143,13 @@ _bootc recipe:
 _actions name:
     #!/usr/bin/env bash
     set -euo pipefail
-    [[ -z ${ACTIONS:-} ]] || { echo "$ACTIONS"; exit; }
+    [[ -z ${ACTIONS:-} ]] || {
+        echo "$ACTIONS"; exit
+    }
     ref=$(grep -ohP 'defrostediceman/actions/{{ name }}@\K\w+' .github/workflows/*.yaml | sort -u)
-    [[ $ref =~ ^[0-9a-f]{40}$ ]] || { echo "the workflows must name one commit of defrostediceman/actions/{{ name }}, with all 40 digits, not:" $ref >&2; exit 1; }
+    [[ $ref =~ ^[0-9a-f]{40}$ ]] || {
+        echo "the workflows must name one commit of defrostediceman/actions/{{ name }}, with all 40 digits, not: $ref" >&2; exit 1
+    }
     to={{ quote(cache_directory()) }}/defrostediceman-actions/$ref
     # The archive, as raw.githubusercontent.com often answers 503 to GitHub's own runners
     [[ -d $to ]] || {
@@ -148,16 +163,20 @@ _actions name:
 [private]
 _uki name:
     #!/usr/bin/env bash
+    # shellcheck disable=SC2194 # just puts the name in
     case {{ name }} in
         fedora) echo "{{ TEST_IMAGE }} {{ image }}" ;;
         workstation) echo "{{ WORKSTATION_IMAGE }} {{ workstation }}" ;;
-        *) echo "no sealed UKI image for {{ name }}: fedora or workstation" >&2; exit 1 ;;
+        *)
+            echo "no sealed UKI image for {{ name }}: fedora or workstation" >&2; exit 1
+            ;;
     esac
 
 # Seal the built image NAME, fedora or workstation, for Secure Boot. The key's certificate goes to OUT/mok.der
 [group('for you')]
 seal-uki name out="output/uki":
     #!/usr/bin/env bash
+    # shellcheck disable=SC2016,SC2157
     # What it adds: shim, systemd-boot, the UKI add-ons of fedora/uki-addons.conf & a UKI. It signs them with MOK_PRIVATE_KEY
     # (base64), the key of nvidia/mok.crt, or else with a test key made for this build.
     # The UKI's PCR 11 is signed with PCR_PRIVATE_KEY (base64 PEM), so secrets sealed to it unlock under any UKI that key
@@ -248,16 +267,16 @@ seal-uki name out="output/uki":
 [group('for you')]
 test-uki name cert confext="" confext_cert="":
     #!/usr/bin/env bash
-    # shellcheck disable=SC2016
+    # shellcheck disable=SC2016,SC2050,SC2157
     # CERT is enrolled as a MOK, as an owner would. novatron-provision installs the image, with CONFEXT if there is one, to follow
     # its published tag. The checks run over SSH.
     set -euo pipefail
     uki=$({{ just_executable() }} --justfile {{ justfile() }} _uki {{ name }})
     read -r built repo <<< "$uki"
     port=${PORT:-2222} work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" boot.XXXXXX)
-    # shellcheck source=tests/vm.sh
-    source tests/vm.sh
-    vm= tpm=
+    # shellcheck source=_vm
+    source <({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _vm)
+    vm='' tpm=''
     cleanup() {
         [[ -z $vm ]] || kill "$vm" 2> /dev/null || true
         [[ -z $tpm ]] || {{ podman }} rm -f "$tpm" > /dev/null 2>&1 || true
@@ -301,7 +320,9 @@ test-uki name cert confext="" confext_cert="":
         novatron-provision disk disk.raw --machine machine --hostname novatron-test \
         --file /etc/novatron/uki-addons=/work/addons:0644 \
         --file /etc/credstore/stowah.registry=/work/registry:0600 "${ext[@]}" -- --root-ssh-authorized-keys /work/key.pub
-    [[ -O $work/disk.raw ]] || { echo "boot: bootc replaced $work/disk.raw" >&2; exit 1; }
+    [[ -O $work/disk.raw ]] || {
+        echo "boot: bootc replaced $work/disk.raw" >&2; exit 1
+    }
     # as if copied onto a bigger disk: the root partition grows into the rest at boot
     truncate -s 20G "$work/disk.raw"
 
@@ -320,8 +341,13 @@ test-uki name cert confext="" confext_cert="":
     mkdir "$work/tpm"
     tpm=$({{ podman }} run -d --rm --security-opt label=disable -v "$work/tpm:/tpm" "$tools" \
         swtpm socket --tpm2 --tpmstate dir=/tpm --ctrl "type=unixio,path=/tpm/sock,uid=$(id -u),gid=$(id -g),mode=0600")
-    for ((i = 0; i < 50; i++)); do [[ -S $work/tpm/sock ]] && break; sleep 0.1; done
-    [[ -S $work/tpm/sock ]] || { echo "boot: swtpm did not start" >&2; exit 1; }
+    for ((i = 0; i < 50; i++)); do
+        [[ -S $work/tpm/sock ]] && break
+        sleep 0.1
+    done
+    [[ -S $work/tpm/sock ]] || {
+        echo "boot: swtpm did not start" >&2; exit 1
+    }
     qemu-system-x86_64 -machine q35,accel=kvm,smm=on -global driver=cfi.pflash01,property=secure,value=on \
         -cpu host -smp 2 -m 4096 -display none -serial "file:$work/console" \
         -drive "if=pflash,format=$format,readonly=on,file=$code" -drive "if=pflash,format=$format,file=$work/vars" \
@@ -330,10 +356,14 @@ test-uki name cert confext="" confext_cert="":
         -nic "user,model=virtio,hostfwd=tcp:127.0.0.1:$port-:22" &
     vm=$!
     up
-    as provtest true || { echo "boot: provtest cannot log in with its key" >&2; exit 1; }
+    as provtest true || {
+        echo "boot: provtest cannot log in with its key" >&2; exit 1
+    }
     echo "ok   the provisioned user logs in with its SSH key"
     as provtest 'cat "$XDG_RUNTIME_DIR/containers/auth.json"' |
-        cmp -s - "$work/registry" || { echo "boot: wheel's podman did not get the registry login" >&2; exit 1; }
+        cmp -s - "$work/registry" || {
+            echo "boot: wheel's podman did not get the registry login" >&2; exit 1
+        }
     echo "ok   wheel's podman gets the registry login, in /run"
     read -r -d '' first_boot << 'EOF' || true
     check "no failed units" settled
@@ -421,6 +451,90 @@ test-uki name cert confext="" confext_cert="":
     $late_merge"
     fi
 
+# What the tests that boot a VM share. Each sets $work, a folder with the SSH key & the console's log, $port, which reaches
+# the machine's SSH, & $vm, the process of its QEMU. $minutes is how long a boot may take, if not five
+#
+# This & the next recipe only print themselves, for those tests: sed leaves out the empty lines that just puts first
+[script("sed", "/./,$!d")]
+_vm:
+    # shellcheck disable=SC2016,SC2154
+
+    # as USER COMMAND: run COMMAND on the machine
+    as() {
+        ssh -i "$work/key" -p "$port" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 \
+            -o ServerAliveInterval=2 -o ServerAliveCountMax=15 -o LogLevel=ERROR \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$1@127.0.0.1" "${@:2}"
+    }
+    run() { as root "$@"; }
+
+    # checks TEXT: run TEXT, a list of `check` lines, on the machine
+    checks() {
+        printf '%s\n' "$({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _on-machine)" "$1" 'exit "$fail"' | run bash -s || {
+            run journalctl -b -p warning --no-pager | grep -v 'Failed to resolve group' | tail -n 40
+            exit 1
+        }
+    }
+
+    # up [BOOT]: wait until the machine has booted, in another boot than BOOT, an id of boot_id's. SSH answers before that, while
+    # units still start
+    up() {
+        local now end=$((SECONDS + ${minutes:-5} * 60))
+        while ((SECONDS < end)); do
+            now=$(boot_id 2> /dev/null) && [[ $now != "${1:-}" ]] &&
+                [[ $(run systemctl is-system-running) == @(running|degraded) ]] && return
+            kill -0 "$vm" 2> /dev/null || break
+            sleep 2
+        done
+        tail -n 60 "$work/console"
+        echo "boot: the machine did not boot in ${minutes:-5} minutes, or QEMU stopped. Above is the end of its console, below what still starts" >&2
+        run systemctl list-jobs --no-pager
+        exit 1
+    }
+    boot_id() { run cat /proc/sys/kernel/random/boot_id; }
+    # reboot_vm: restart the machine, & wait until it answers again
+    reboot_vm() {
+        local before
+        before=$(boot_id)
+        run systemctl reboot || true
+        up "$before"
+    }
+
+# What every set of checks starts with, on the machine itself
+[script("sed", "/./,$!d")]
+_on-machine:
+    # shellcheck disable=SC2034
+
+    # check WHAT COMMAND...: say ok or FAIL, & what COMMAND printed if it failed
+    fail=0
+    check() {
+        local what=$1
+        shift
+        if "$@" < /dev/null > /tmp/out 2>&1; then echo "ok   $what"; else
+            echo "FAIL $what"
+            sed 's/^/       /' /tmp/out
+            fail=1
+        fi
+    }
+    # settled: no unit failed, or else what each says
+    settled() {
+        local failed
+        mapfile -t failed < <(systemctl --failed --no-legend --plain | cut -d' ' -f1)
+        [[ -n ${failed[*]} ]] || return 0
+        systemctl status --no-pager --lines=30 "${failed[@]}"
+        return 1
+    }
+    # soon COMMAND...: COMMAND succeeds within a minute, or else what it printed last
+    soon() {
+        for _ in {1..60}; do
+            "$@" > /tmp/soon 2>&1 && return
+            sleep 1
+        done
+        cat /tmp/soon
+        return 1
+    }
+    # label FILE TYPE: FILE has this SELinux type
+    label() { [[ $(stat -c %C "$1") == *":$2:"* ]]; }
+
 # Boot the server image built here in a VM, without & with Secure Boot, & check it over SSH
 [group('for you')]
 test:
@@ -428,8 +542,8 @@ test:
     # shellcheck disable=SC2016,SC2024
     set -euo pipefail
 
-    # shellcheck source=tests/vm.sh
-    source tests/vm.sh
+    # shellcheck source=_vm
+    source <({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _vm)
 
     read -r -d '' on_first_boot << 'EOF' || true
     check "no failed units" settled
@@ -753,7 +867,9 @@ test:
         bootc install to-disk --composefs-backend --allow-missing-verity --generic-image --skip-fetch-check \
         --root-ssh-authorized-keys /work/key.pub --karg console=ttyS0,115200n8 --via-loopback /work/disk.raw
     # bootc writes into the file made above, which stays this user's, for qemu
-    [[ -O $work/disk.raw ]] || { echo "boot: bootc replaced $work/disk.raw" >&2; exit 1; }
+    [[ -O $work/disk.raw ]] || {
+        echo "boot: bootc replaced $work/disk.raw" >&2; exit 1
+    }
 
     code=/usr/share/edk2/ovmf/OVMF_CODE_4M.secboot.qcow2 vars=/usr/share/edk2/ovmf/OVMF_VARS_4M.secboot.qcow2 format=qcow2
     [[ -e $code ]] || code=/usr/share/OVMF/OVMF_CODE_4M.ms.fd vars=/usr/share/OVMF/OVMF_VARS_4M.ms.fd format=raw
@@ -808,8 +924,8 @@ test-arm64 image:
     #!/usr/bin/env bash
     # shellcheck disable=SC2016,SC2034
     set -euo pipefail
-    # shellcheck source=tests/vm.sh
-    source tests/vm.sh
+    # shellcheck source=_vm
+    source <({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _vm)
     podman="{{ podman }}" port=${PORT:-2222} work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" boot.XXXXXX) minutes=20
     vm=
     cleanup() {
@@ -856,20 +972,28 @@ workstation-check:
     initrd() {
         {{ podman }} run --rm "$1" bash -c 'lsinitrd /usr/lib/modules/*/initramfs.img' | awk '/^[-dlcbps][-rwxsStT]{9} / { print $9 }' | sort -u
     }
-    {{ podman }} run --rm {{ WORKSTATION_IMAGE }} grep -qx ID_LIKE=novatron-workstation /usr/lib/os-release ||
-        { echo "the workstation's os-release is not like novatron-workstation, which its sysexts need" >&2; exit 1; }
-    diff <(same {{ TEST_IMAGE }}) <(same {{ WORKSTATION_IMAGE }}) ||
-        { echo "the workstation's kernel, modules, os-release or extension policy is not its base's" >&2; exit 1; }
+    {{ podman }} run --rm {{ WORKSTATION_IMAGE }} grep -qx ID_LIKE=novatron-workstation /usr/lib/os-release || {
+        echo "the workstation's os-release is not like novatron-workstation, which its sysexts need" >&2; exit 1
+    }
+    diff <(same {{ TEST_IMAGE }}) <(same {{ WORKSTATION_IMAGE }}) || {
+        echo "the workstation's kernel, modules, os-release or extension policy is not its base's" >&2; exit 1
+    }
     lost=$(comm -23 <(initrd {{ TEST_IMAGE }}) <(initrd {{ WORKSTATION_IMAGE }}))
-    [[ -z $lost ]] || { echo "the workstation's initramfs lacks what the base's has: $lost" >&2; exit 1; }
+    [[ -z $lost ]] || {
+        echo "the workstation's initramfs lacks what the base's has: $lost" >&2; exit 1
+    }
     echo "ok   the workstation has its base's kernel, modules, os-release & extension policy, & its initramfs all the base's has"
     # else a user's own cache takes over, & a font of a later image never shows, as the folders' times are always the same
     {{ podman }} run --rm --user 1000 {{ WORKSTATION_IMAGE }} bash -c 'export HOME=/tmp/h XDG_CACHE_HOME=/tmp/h
-        fonts=$(fc-list | wc -l) && (( fonts )) && [[ ! -e /tmp/h/fontconfig ]]' ||
-        { echo "the image's font cache is missing or out of date" >&2; exit 1; }
+        fonts=$(fc-list | wc -l) && (( fonts )) && [[ ! -e /tmp/h/fontconfig ]]' || {
+        echo "the image's font cache is missing or out of date" >&2; exit 1
+    }
     echo "ok   the image's font cache is up to date"
-    {{ podman }} image inspect -f '{{{{.Size}}' {{ TEST_IMAGE }} {{ WORKSTATION_IMAGE }} |
-        { read -r base; read -r ws; echo "note size: the base $((base >> 20)) MiB, the workstation $((ws >> 20)) MiB"; }
+    {{ podman }} image inspect -f '{{{{.Size}}' {{ TEST_IMAGE }} {{ WORKSTATION_IMAGE }} | {
+        read -r base
+        read -r ws
+        echo "note size: the base $((base >> 20)) MiB, the workstation $((ws >> 20)) MiB"
+    }
 
 # Boot the workstation image built here in a VM & check it over SSH, with sysexts too: RAW CERT TEST for each
 [group('for you')]
@@ -880,8 +1004,8 @@ test-workstation *exts:
     # A sysext has to be refused until its CERT is trusted, & then merge & pass its TEST.
     set -euo pipefail
 
-    # shellcheck source=tests/vm.sh
-    source tests/vm.sh
+    # shellcheck source=_vm
+    source <({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _vm)
 
     read -r -d '' booted << 'EOF' || true
     check "no failed units" settled
@@ -972,7 +1096,9 @@ test-workstation *exts:
     EOF
 
     exts=("$@")
-    (( ${#exts[@]} % 3 == 0 )) || { echo "test-workstation: give each RAW with its CERT & TEST" >&2; exit 1; }
+    ((${#exts[@]} % 3 == 0)) || {
+        echo "test-workstation: give each RAW with its CERT & TEST" >&2; exit 1
+    }
     image=$WORKSTATION_IMAGE port=${PORT:-2222}
     work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" boot.XXXXXX)
     vm=
@@ -989,7 +1115,9 @@ test-workstation *exts:
         -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$work:/work" "$image" \
         bootc install to-disk --composefs-backend --allow-missing-verity --generic-image --skip-fetch-check \
         --root-ssh-authorized-keys /work/key.pub --karg console=ttyS0,115200n8 --via-loopback /work/disk.raw
-    [[ -O $work/disk.raw ]] || { echo "boot: bootc replaced $work/disk.raw" >&2; exit 1; }
+    [[ -O $work/disk.raw ]] || {
+        echo "boot: bootc replaced $work/disk.raw" >&2; exit 1
+    }
 
     code=/usr/share/edk2/ovmf/OVMF_CODE_4M.qcow2 vars=/usr/share/edk2/ovmf/OVMF_VARS_4M.qcow2 format=qcow2
     [[ -e $code ]] || code=/usr/share/OVMF/OVMF_CODE_4M.fd vars=/usr/share/OVMF/OVMF_VARS_4M.fd format=raw
@@ -1003,7 +1131,7 @@ test-workstation *exts:
     up
     checks "KVER=$kver
     $booted"
-    (( ${#exts[@]} )) || exit 0
+    ((${#exts[@]})) || exit 0
     run 'mkdir -p /var/tmp/ext'
     for ((i = 0; i < ${#exts[@]}; i += 3)); do
         f=${exts[i]##*/}
@@ -1030,7 +1158,9 @@ test-small-base:
     arch={{ if arch() == "aarch64" { "arm64" } else { "x86-64" } }} images=()
     for n in cockpit small-base; do
         f=$PWD/output/$n-$arch/$n.raw
-        [[ -e $f ]] || { echo "it isn't built yet: just ext build $n" >&2; exit 1; }
+        [[ -e $f ]] || {
+            echo "it isn't built yet: just ext build $n" >&2; exit 1
+        }
         images+=(-v "$f:/images/$n.raw:ro")
     done
     {{ podman }} run -qi --rm --privileged --network=none --pull=newer --tmpfs /run -v /dev:/dev "${images[@]}" \
@@ -1067,7 +1197,7 @@ nvidia-version:
 # Build or test the nvidia sysext on the workstation built here: `just nvidia build`, `just nvidia test`
 [group('for you')]
 nvidia command:
-    [[ {{ command }} != publish ]] || {{ just_executable() }} _nvidia-key
+    command="{{ command }}" && [[ $command != publish ]] || {{ just_executable() }} _nvidia-key
     version=$({{ just_executable() }} nvidia-version) && cd nvidia && sudo env -u XDG_RUNTIME_DIR ACTIONS="${ACTIONS:-}" \
         EXT_BASE={{ WORKSTATION_IMAGE }} EXT_VERSION="$version" {{ just_executable() }} ext {{ command }} nvidia
 
@@ -1077,7 +1207,9 @@ _nvidia-key:
     set -euo pipefail
     cd nvidia
     files=$({{ just_executable() }} ext show nvidia)
-    if grep TEST-KEY <<< "$files"; then echo "a test key signed the driver's modules: don't publish it" >&2; exit 1; fi
+    if grep TEST-KEY <<< "$files"; then
+        echo "a test key signed the driver's modules: don't publish it" >&2; exit 1
+    fi
 
 # Fetch the published nvidia sysext to output/nvidia.raw, if it is of this version & for this image's kernel
 [group('only CI')]
@@ -1107,8 +1239,8 @@ boot name:
     # shellcheck disable=SC2016
     set -euo pipefail
 
-    # shellcheck source=tests/vm.sh
-    source tests/vm.sh
+    # shellcheck source=_vm
+    source <({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _vm)
 
     read -r -d '' cockpit_runtime << 'EOF' || true
     check "no failed units before" settled
@@ -1184,7 +1316,9 @@ boot name:
         homebrew) from="{{ image }}" runtime=$homebrew_runtime at_boot=$homebrew_at_boot ;;
         workstation | wireshark) from="{{ workstation }}" ;;
         nvidia) from="{{ workstation }}" && cd nvidia ;;
-        *) echo "boot: cockpit, homebrew, workstation, wireshark or nvidia, not $name" >&2; exit 1 ;;
+        *)
+            echo "boot: cockpit, homebrew, workstation, wireshark or nvidia, not $name" >&2; exit 1
+            ;;
     esac
     work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" boot.XXXXXX) tested=localhost/boot-$name
     vm=
@@ -1219,7 +1353,9 @@ boot name:
         -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$work:/work" "$tested" \
         bootc install to-disk --composefs-backend --allow-missing-verity --generic-image --skip-fetch-check \
         --root-ssh-authorized-keys /work/key.pub --karg console=ttyS0,115200n8 --via-loopback /work/disk.raw
-    [[ -O $work/disk.raw ]] || { echo "boot: bootc replaced $work/disk.raw" >&2; exit 1; }
+    [[ -O $work/disk.raw ]] || {
+        echo "boot: bootc replaced $work/disk.raw" >&2; exit 1
+    }
 
     code=/usr/share/edk2/ovmf/OVMF_CODE_4M.qcow2 vars=/usr/share/edk2/ovmf/OVMF_VARS_4M.qcow2 format=qcow2
     [[ -e $code ]] || code=/usr/share/OVMF/OVMF_CODE_4M.fd vars=/usr/share/OVMF/OVMF_VARS_4M.fd format=raw
@@ -1245,16 +1381,21 @@ boot name:
     checks "export COMMIT=$commit
     $at_boot"
     [[ $name == cockpit ]] || exit 0
-    if reach; then echo "FAIL Cockpit is reachable from outside before a machine's rule lets it in" >&2; exit 1; fi
+    if reach; then
+        echo "FAIL Cockpit is reachable from outside before a machine's rule lets it in" >&2; exit 1
+    fi
     echo "ok   from outside, the novatron firewall keeps 9090 shut, though cockpit-nftables' table accepts it"
     run 'mkdir -p /etc/novatron/firewall.d && echo "add rule inet novatron machine tcp dport 9090 accept" > /etc/novatron/firewall.d/cockpit.nft && systemctl reload novatron-firewall'
-    reach || { echo "FAIL a machine's rule in /etc/novatron/firewall.d does not let Cockpit in" >&2; exit 1; }
+    reach || {
+        echo "FAIL a machine's rule in /etc/novatron/firewall.d does not let Cockpit in" >&2; exit 1
+    }
     echo "ok   a machine's rule in /etc/novatron/firewall.d lets Cockpit in from outside"
 
 # Push the sealed image NAME, not signed yet, as COMMIT's for ARCH: `publish` takes it from there
 [group('only CI')]
 push name commit arch:
     #!/usr/bin/env bash
+    # shellcheck disable=SC2016
     set -euo pipefail
     # only with a UKI the key of nvidia/mok.crt signed, never a test key's
     uki=$({{ just_executable() }} --justfile {{ justfile() }} _uki {{ name }})
@@ -1284,7 +1425,7 @@ publish name commit key:
             echo "::warning::{{ name }}'s sealed image for $arch is not published: MOK_PRIVATE_KEY is not set, or its build failed"
         fi
     done
-    (( n )) || exit 0
+    ((n)) || exit 0
     staged=docker://$repo:{{ version }}-staged
     podman manifest push --all "$list" "$staged"
     : > "$conf/pass"
@@ -1297,3 +1438,100 @@ publish name commit key:
     skopeo --policy "$conf/policy.json" --registries.d "$conf" copy --all "$staged" "docker://$repo:{{ version }}"
     # by its day too, to go back to: no machine follows it
     skopeo copy --all "$staged" "docker://$repo:{{ version }}-$(date +%Y%m%d)"
+
+# Tell the workflow to build no image, with skip=true, if a pull request is for documents, lint or sysexts alone
+[group('only CI')]
+ci-scope:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # a pull request is checked out merged into main, so its changes are those since the commit before
+    if git diff --quiet HEAD^ HEAD -- . ':!README.md' ':!LICENSE' ':!docs' ':!renovate.json' \
+        ':!lint' ':!.githooks' ':!.editorconfig' ':!extensions' ':!.github/workflows/sysexts.yaml'; then
+        echo "skip=true" | tee -a "$GITHUB_OUTPUT"
+    fi
+
+# Install the QEMU that the tests boot VMs with, on a runner. Only those for amd64 have KVM
+[group('only CI')]
+ci-qemu:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case $(uname -m) in
+        x86_64) packages=(ovmf qemu-system-x86) ;;
+        aarch64) packages=(ipxe-qemu qemu-efi-aarch64 qemu-system-arm) ;;
+    esac
+    sudo apt-get -qq update
+    sudo apt-get -qq install -y --no-install-recommends "${packages[@]}" > /dev/null
+    [[ $(uname -m) != x86_64 ]] || sudo chmod 666 /dev/kvm
+
+# Boot every sysext that `boot` can, but nvidia
+[group('only CI')]
+ci-boot: (boot "cockpit") (boot "homebrew") (boot "workstation") (boot "wireshark")
+
+# Only boot the nvidia sysext for this build's kernel, if one that is made of the same is published, or tell the workflow to build it
+[group('only CI')]
+ci-nvidia-fetch: nvidia-fetch
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -e output/nvidia.raw ]]; then
+        {{ quote(just_executable()) }} test-workstation output/nvidia.raw keys/extension.crt nvidia/extensions/nvidia/test
+        mkdir -p nvidia/output && touch nvidia/output/published
+    else
+        echo "build=true" >> "$GITHUB_OUTPUT"
+    fi
+
+# Build the nvidia sysext, its modules signed with MOK_PRIVATE_KEY (base64) if that is set
+[group('only CI')]
+ci-nvidia-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'rm -f nvidia/mok.key' EXIT
+    [[ -z $MOK_PRIVATE_KEY ]] || (umask 077 && base64 -d <<< "$MOK_PRIVATE_KEY" > nvidia/mok.key)
+    {{ quote(just_executable()) }} nvidia build
+
+# Build a machine's confext, as a sealed install gets one, signed with a key made for this
+[group('only CI')]
+ci-confext:
+    cd tests && {{ quote(just_executable()) }} ext keygen
+    cd tests && {{ quote(just_executable()) }} ext build test-user
+    cd tests && {{ quote(just_executable()) }} ext sign test-user
+
+# Seal both images built here, & on ARCH amd64 boot each with Secure Boot & the confext: the arm64 runners have no KVM
+[group('only CI')]
+ci-sealed arch:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    arch="{{ arch }}"
+    for name in workstation fedora; do
+        {{ quote(just_executable()) }} seal-uki "$name" "$RUNNER_TEMP/uki-$name"
+        [[ $arch != amd64 ]] || {{ quote(just_executable()) }} test-uki "$name" "$RUNNER_TEMP/uki-$name/mok.der" \
+            tests/output/test-user-x86-64/test-user.raw tests/keys/extension.crt
+    done
+
+# Log in to the registry with TOKEN, & put EXTENSION_KEY & REGISTRY_KEY where publishing looks for them
+[group('only CI')]
+ci-keys:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+    umask 077
+    printf '%s\n' "$EXTENSION_KEY" > keys/extension.key
+    printf '%s\n' "$REGISTRY_KEY" > keys/registry.key
+
+# Publish the nvidia sysext, if it was built, & then COMMIT's images, with the keys that `ci-keys` takes
+[group('only CI')]
+ci-publish commit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -n $REGISTRY_KEY ]] || {
+        echo "::warning::not published: the SIGNING_PRIVATE_KEY secret is not set"; exit 0
+    }
+    {{ quote(just_executable()) }} ci-keys
+    umask 077
+    # the nvidia sysext first, so a machine never updates to a kernel with no driver
+    if [[ ! -e nvidia/output/published ]]; then
+        {{ quote(just_executable()) }} _nvidia-key
+        version=$({{ quote(just_executable()) }} nvidia-version)
+        (cd nvidia && EXT_VERSION=$version {{ quote(just_executable()) }} ext publish nvidia)
+    fi
+    {{ quote(just_executable()) }} publish workstation "{{ commit }}" keys/registry.key
+    {{ quote(just_executable()) }} publish fedora "{{ commit }}" keys/registry.key
