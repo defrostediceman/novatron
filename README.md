@@ -129,10 +129,9 @@ commit that [build.yaml](.github/workflows/build.yaml) names. To try a change to
 
 ### The keys
 
-GitHub has them as secrets, and never shows one again, so there must be a copy of each somewhere else. The first three are in the
-environment `publish`, which only `main` gets: a pull request makes throwaway ones. `PCR_PRIVATE_KEY` is a secret of the whole
-repository, so a pull request from a branch of it signs with that one too. [A new key](docs/signing.md#a-new-key) has the steps for
-replacing one.
+GitHub has them as secrets, and never shows one again, so there must be a copy of each somewhere else. They are all in the
+environment `publish`, which only `main` gets: a pull request makes throwaway ones. [A new key](docs/signing.md#a-new-key) has the
+steps for replacing one.
 
 | Secret | What it signs | Its public half | If it is lost |
 |---|---|---|---|
