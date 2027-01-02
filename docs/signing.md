@@ -28,7 +28,9 @@ signed.
   `nosmt`, `init-on-free`, `iommu-strict`, `debugfs-off`, `no-nouveau`, `lockdown`, `sig-enforce` & `early-dma-off`. A machine turns them on by
   naming them, one a line, in `/etc/novatron/uki-addons` (its confext); `novatron-uki-addons.service` puts them on the
   ESP, in `/loader/addons`, & takes away the ones no longer named, for the next boot. systemd-stub adds an add-on's
-  arguments only if the MOK signed it, so the command line stays one novatron signed. A machine's stowah confext item
+  arguments only if novatron's MOK, any other certificate the machine approved (a MOK too) or one in its firmware signed it. So where
+  [the certificate of a confext](install.md#a-confext-with-a-certificate-of-its-own) is approved, its key can sign boot code & kernel arguments
+  too: keep that key as safe as the MOK's. A machine's stowah confext item
   can set `check = "systemctl reload novatron-uki-addons"`. A new argument, such as a machine's `pci=realloc=on`, is a
   new line in `fedora/uki-addons.conf`.
   `microcode`, in the server image for amd64, holds Intel's & AMD's CPU microcode instead of arguments, for a machine on
@@ -36,9 +38,9 @@ signed.
   has booted, so new microcode loads one boot after the update that brings it. NVIDIA's driver settings, such as
   keeping nouveau away, belong to the [nvidia](sysexts.md#nvidia) sysext: nouveau is not in the initramfs, & the sysext's
   `modprobe.d` is merged before the root's udev loads drivers, so they apply only where its driver does.
-- arm64 is built & its UKI checked, but only amd64 is booted before an image is published: the arm64 runners have no KVM. On
-  `main` the arm64 server image is started once, slowly & without Secure Boot, but nothing waits for that. On arm64,
-  shim is signed only by Microsoft's 2023 certificate (see [Secure Boot](#secure-boot)).
+- On amd64 both images are booted with Secure Boot before they are published. The arm64 runners have no KVM: there the server is started
+  once, slowly & without Secure Boot, & publishing waits for that. The arm64 workstation is built & its UKI checked, but never started. On
+  arm64, shim is signed only by Microsoft's 2023 certificate (see [Secure Boot](#secure-boot)).
 - `just seal-uki` seals an image in two steps. The first is novatron's own: it puts shim, the signed systemd-boot, the add-ons & the
   PCR key's public half into `/usr`. The second is `seal` of
   [defrostediceman/actions](https://github.com/defrostediceman/actions#bootc-images): it makes the UKI in a stage of a Containerfile,

@@ -27,7 +27,9 @@ novatron-provision install DEVICE [OPTION]... [-- BOOTC-INSTALL-OPTION...]   (on
                               the user's SSH keys; each may be given more than once. With keys & no password,
                               the user runs run0 without one, as it would have no other way to root
   --file PATH=SOURCE[:MODE]   a file in /etc or /var, made at boot if it is not there (mode 0644 by default)
-  --confext FILE.raw          a signed confext, in /var/lib/confexts
+  --confext NAME.raw          a signed confext, merged from the first boot. Kept where stowah keeps its versions, so that stowah
+                              updates it: NAME is then that of its item in stowah's config
+  --confext-key FILE          the public key that item names, so that stowah rollback can come back to this version
   --var-tree DIR              DIR's contents copied into /var, labelled, such as lib/stowah & lib/confexts
   --seal NAME=FILE            install only: FILE sealed with this machine's TPM, as the credential NAME in
                               /etc/credstore.encrypted; FILE is read & left as it is
@@ -58,7 +60,7 @@ readable() {
 }
 mode=$1 out=$2
 shift 2
-size=16G hostname="" user="" uid="" groups=() hash="" hash_path="" keys=() files=() confexts=() trees=() seals=() extra=()
+size=16G hostname="" user="" uid="" groups=() hash="" hash_path="" keys=() files=() confexts=() confext_key="" trees=() seals=() extra=()
 
 set_user() {
     local g gs=()
@@ -79,8 +81,10 @@ add_file() {
     files+=("$1")
 }
 key_file() {
+    local before=${#keys[@]}
     readable "$1"
     mapfile -t -O "${#keys[@]}" keys < <(grep -v '^[[:space:]]*\(#\|$\)' "$1" || true)
+    ((${#keys[@]} > before)) || fail "$1 has no SSH key"
 }
 
 # a machine file holds the same options, one to a line, without their --
@@ -109,7 +113,7 @@ while (($#)); do
             usage
             exit
             ;;
-        --*) (($# > 1)) || fail "$1 needs a value" ;;&
+        --*) [[ -n ${2:-} ]] || fail "$1 needs a value" ;;&
         --machine) fail "--machine goes before the other options, which override it" ;;
         --bootc-arg) extra+=("$2") ;;
         --size) size=$2 ;;
@@ -120,6 +124,7 @@ while (($#)); do
         --ssh-key-file) key_file "$2" ;;
         --file) add_file "$2" ;;
         --confext) confexts+=("$2") ;;
+        --confext-key) confext_key=$2 ;;
         --var-tree) trees+=("$2") ;;
         --seal) seals+=("$2") ;;
         *) fail "unknown option $1" ;;
@@ -129,6 +134,8 @@ done
 [[ -z $hash_path ]] || {
     readable "$hash_path"
     hash=$(tr -d '\n' < "$hash_path")
+    # as openssl leaves it when the password is typed wrong. Without one the user would get run0 with no password
+    [[ -n $hash ]] || fail "$hash_path is empty"
 }
 
 [[ -e /run/.containerenv ]] || fail "run it in the image it installs, with podman: see the top of $0"
@@ -167,6 +174,7 @@ for c in "${confexts[@]}"; do
     [[ $c == *.raw ]] || fail "a confext is a .raw: $c"
     readable "$c"
 done
+[[ -z $confext_key ]] || readable "$confext_key"
 
 if [[ $mode == disk ]]; then
     [[ -e $out ]] || truncate -s "$size" "$out"
@@ -253,7 +261,8 @@ for f in "${files[@]}"; do
     [[ $f =~ ^([^=]+)=([^:]+)(:([0-7]+))?$ ]]
     tmpfiles+="f~ ${BASH_REMATCH[1]} ${BASH_REMATCH[4]:-0644} root root - $(base64 -w0 < "${BASH_REMATCH[2]}")"$'\n'
 done
-[[ -z $tmpfiles ]] || printf '%s' "$tmpfiles" | put tmpfiles.d/50-novatron-provision.conf 0644
+# for root alone, as it holds what is in the files
+[[ -z $tmpfiles ]] || printf '%s' "$tmpfiles" | put tmpfiles.d/50-novatron-provision.conf 0600
 
 if ((${#seals[@]})); then
     install -d -m 0700 "$etc/credstore.encrypted"
@@ -273,8 +282,16 @@ for t in "${trees[@]}"; do
 done
 if ((${#confexts[@]})); then
     install -d -m 0755 "$var/lib/confexts"
-    for c in "${confexts[@]}"; do install -m 0644 "$c" "$var/lib/confexts/${c##*/}"; done
-    chcon -R system_u:object_r:var_lib_t:s0 "$var/lib/confexts"
+    # A version & a link to it, as stowah has them: it leaves alone what it did not put there
+    for c in "${confexts[@]}"; do
+        file=${c##*/}
+        first=lib/stowah/confext/${file%.raw}/first
+        rm -rf "${var:?}/$first"
+        install -D -m 0644 "$c" "$var/$first/$file"
+        [[ -z $confext_key ]] || sha256sum < "$confext_key" | cut -d' ' -f1 > "$var/$first/key"
+        ln -sfn "/var/$first/$file" "$var/lib/confexts/$file"
+    done
+    chcon -R -h system_u:object_r:var_lib_t:s0 "$var/lib/confexts" "$var/lib/stowah"
 fi
 if [[ -d $var/lib/confexts ]]; then
     # the first boot merges a confext in the initramfs only if this exists, labelled: SELinux is not loaded there

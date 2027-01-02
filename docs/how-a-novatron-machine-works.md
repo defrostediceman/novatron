@@ -62,8 +62,8 @@ in `/etc`: a machine with its confext removed is back to the image's defaults.
 3. **systemd-boot** starts the one **UKI** in `/boot/EFI/Linux`, signed with the MOK. The UKI holds the kernel, the
    initramfs & a fixed command line: `rw`, the composefs digest & the arguments of
    `/usr/lib/bootc/kargs.d`. The root partition is found by its GPT type, not by a `root=` UUID.
-4. **UKI add-ons** in `loader/addons` on the ESP add arguments, or CPU microcode. systemd-stub takes an add-on only if the MOK signed it,
-   so the command line is always one novatron signed. [signing.md](signing.md#sealed-images) lists them. A machine names the
+4. **UKI add-ons** in `loader/addons` on the ESP add arguments, or CPU microcode. systemd-stub takes an add-on only if the
+   MOK, another certificate the machine approved, or the firmware's own signed it. [signing.md](signing.md#sealed-images) lists them. A machine names the
    ones it wants in `/etc/novatron/uki-addons`, & `novatron-uki-addons.service` copies them to the ESP for the next boot.
 5. **The initramfs merges the extensions.** bootc sets up the real `/usr`, `/etc` & `/var`, then `systemd-sysext` &
    `systemd-confext` merge the signed images in `/var/lib/extensions` & `/var/lib/confexts`, before the root's systemd
@@ -97,8 +97,8 @@ Four separate checks:
   whose dm-verity root hash is signed: `root=signed+absent:usr=signed+absent` for sysexts, `root=signed+absent` for
   confexts. The extension certificate is `/usr/lib/verity.d/novatron-ext.crt`; the build copies it & the policy into
   the initramfs, & refuses to build with no certificate at all. The kernel is asked first, so while Secure
-  Boot is on, anything signed by an enrolled MOK merges too. One refused image fails the whole boot-time merge of its kind,
-  so a refused image must never reach those folders.
+  Boot is on, anything signed by an enrolled MOK merges too. One refused image fails the whole boot-time merge of its kind, &
+  every refresh later on, which then keeps what was merged. So a refused image must never reach those folders.
 - **Image signatures.** Published images & sysexts are signed with sigstore, key [cosign.pub](../cosign.pub). The
   image ships `/usr/share/containers/policy.json` requiring novatron's signature for
   `ghcr.io/defrostediceman/novatron`, with the key at `/usr/share/pki/sigstore/novatron.pub` & a `registries.d` entry, so
@@ -122,8 +122,10 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   options, one to a line, such as `hostname NAME`. Options on the command line override it.
 - **What it writes.** Nothing is created at install time; it writes the drop-ins systemd reads at first boot, labelled
   for SELinux: `/etc/hostname`, `sysusers.d` & `credstore/passwd.hashed-password.<user>` for the user (a hash only, no
-  trailing newline), `tmpfiles.d` for the home, `authorized_keys` & each `--file`.
-- **The confext.** `--confext FILE.raw` puts the signed confext in `/var/lib/confexts` & creates
+  trailing newline), `tmpfiles.d` for the home, `authorized_keys` & each `--file`. They stay, so what is deleted
+  [comes back at the next boot](install.md#take-a-key-or-a-user-away).
+- **The confext.** `--confext NAME.raw` puts the signed confext in `/var/lib/stowah/confext/NAME/first`, with a link to it in
+  `/var/lib/confexts`, as stowah keeps the versions it fetches, so stowah updates it from then on. It also creates
   `/var/lib/extensions.mutable/etc` labelled `etc_t`, so it merges in the initramfs of the very first boot,
   if the machine [trusts its certificate by then](install.md#a-confext-with-a-certificate-of-its-own).
   `--var-tree DIR` copies a folder into `/var`, such as stowah's records from a previous install.
@@ -166,6 +168,8 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   update can start without the machine's own `/etc`: its users, SSH keys & host keys are not there. The image before still
   has them, but the machine does not go back by itself, & the next update, by hand or by the timer, drops that image. So
   [pick it as it starts & go back](images.md#an-update-that-does-not-start) before that.
+  In that same moment, the update is first but doesn't have its three tries yet. If it is also one that can't start, the machine doesn't go
+  back by itself, & you pick the image before in the same way.
 - **Rollback.** `bootc rollback` boots the previous image. Every image also has its day as a tag, such as `45-20261225`, [to go
   back further](../README.md#go-back-to-an-older-image). `shim-update` keeps the newer shim & systemd-boot after a
   rollback. Secrets sealed to the PCR 11 policy still open, as both UKIs were signed with the same key.
@@ -178,8 +182,9 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   in QEMU with Secure Boot (`just test`, `just test-uki`, `just test-workstation`), [seals](signing.md#sealed-images) them (`just seal-uki`) & on
   `main` publishes the nvidia sysext of their kernel first, if it isn't there yet, then the sealed images (`just publish`: signed with sigstore at a
   staging tag, then moved to `45` & named by its day). It runs weekly & on every push to `main`, but for one that only changes the other
-  sysexts. Each build takes the Fedora 45 base of that day. Beside that, `main` starts the arm64 server image once, by
-  emulation (`just test-arm64`): if that fails the run is red, but the images are published all the same.
+  sysexts. Each build takes the Fedora 45 base of that day. Before anything is published, `main` also
+  starts the arm64 server image once, by emulation (`just test-arm64`). What is published is what the build pushed, by its digest, & always
+  for both architectures: if one is missing, `45` stays as it is. A run that isn't of `main`'s newest commit for the images publishes nothing.
 - **What an update downloads.** An image is made of layers, & a machine downloads only those it doesn't have. `just chunk` splits
   each built image into up to 400 of them by package, with [chunkah](https://github.com/coreos/chunkah) & the recipe `chunk` of
   [defrostediceman/actions](https://github.com/defrostediceman/actions#bootc-images), so a layer changes when a
@@ -212,6 +217,6 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
 1. Write its confext in the private repository: network files, `/etc/novatron/firewall.d/*.nft` for each port it serves,
    `/etc/novatron/uki-addons` if any, `/etc/stowah/config.toml`, & a schedule for the bootc timer if it should update itself.
    Build, sign & publish it there.
-2. [Install it](install.md) with `--confext NAME.raw`, & `--seal stowah.registry=FILE` for the login to private packages.
+2. [Install it](install.md) with `--confext NAME.raw` & `--confext-key FILE`, & `--seal stowah.registry=FILE` for the login to private packages.
 3. On it, seal that login again [to the machine's boot](signing.md#sealed-images), & check `stowah status` & `run0 novatron-audit`: a `WARN` for a missing
    TPM or Secure Boot is expected only in a VM.

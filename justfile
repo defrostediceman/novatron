@@ -27,7 +27,7 @@ default:
 
 # Most of what a pull request must pass: builds both images & boots them in VMs. Allow an hour. Only CI adds the nvidia sysext & a confext
 [group('for you')]
-check: lint build (chunk "fedora") build-workstation (chunk "workstation") workstation-check test test-workstation (_sealed "fedora") (_sealed "workstation")
+check: lint test-publish build (chunk "fedora") build-workstation (chunk "workstation") workstation-check test test-workstation (_sealed "fedora") (_sealed "workstation")
 
 _sealed name: (seal-uki name) (test-uki name "output/uki/mok.der")
 
@@ -300,6 +300,13 @@ test-uki name cert confext="" confext_cert="":
     [[ "{{ name }}" != fedora ]] || printf 'microcode\n' >> "$work/addons"
     printf '{"auths":{"registry.example":{"auth":"dGVzdDp0ZXN0"}}}' > "$work/registry"
     mkdir -p "$work/tree/lib/provision-test" && printf 'kept\n' > "$work/tree/lib/provision-test/state"
+    # stowah's records from a previous install, if there is a confext, which the new one goes beside
+    if [[ -n $confext ]]; then
+        before=lib/stowah/confext/${confext%.raw}/before
+        mkdir -p "$work/tree/$before" "$work/tree/lib/confexts"
+        cp "$work/$confext" "$work/tree/$before/"
+        ln -s "/var/$before/$confext" "$work/tree/lib/confexts/"
+    fi
     cat > "$work/machine" << EOT
     # the machine
     hostname overridden
@@ -314,7 +321,16 @@ test-uki name cert confext="" confext_cert="":
     bootc-arg --target-imgref=$repo:{{ version }}
     EOT
     ext=()
-    [[ -z $confext ]] || ext=(--confext "/work/$confext")
+    [[ -z $confext ]] || ext=(--confext "/work/$confext" --confext-key cosign.pub)
+    cp cosign.pub "$work/"
+    : > "$work/empty"
+    for option in password-hash-file ssh-key-file; do
+        refused=$({{ podman }} run --rm --security-opt label=disable -v "$work:/work" -w /work "${built%:*}:{{ sealed_tag }}" \
+            novatron-provision disk none.raw --user provtest --ssh-key key "--$option" empty 2>&1 || true)
+        grep "^novatron-provision: empty " <<< "$refused" || {
+            echo "boot: novatron-provision took an empty file for --$option: $refused" >&2; exit 1
+        }
+    done
     {{ podman }} run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
         -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$work:/work" -w /work "${built%:*}:{{ sealed_tag }}" \
         novatron-provision disk disk.raw --machine machine --hostname novatron-test \
@@ -391,12 +407,14 @@ test-uki name cert confext="" confext_cert="":
     }
     check "& a new session of wheel has it from the first command on" first_session
     check "the provisioned file" bash -c '[ "$(cat /etc/provision-test)" = provisioned ] && stat -c %a /etc/provision-test | grep -qx 640'
+    check "what is in it can be read by root alone" bash -c 'stat -c %a /etc/tmpfiles.d/50-novatron-provision.conf | grep -qx 600'
     check "the UKI add-on it turns on is on the ESP, for the next boot" bash -c 'cmp /usr/lib/novatron/uki-addons/debugfs-off.addon.efi "$(bootctl --print-esp-path)/loader/addons/novatron-debugfs-off.addon.efi"'
     check "novatron-audit finds nothing failing, & Secure Boot, the UKI, the TPM, the arguments & the update's signature ok" bash -c 'novatron-audit --json > /tmp/audit.json; rc=$?; jq -r ".[] | \"\(.status) \(.check) \(.detail)\"" /tmp/audit.json >&2; [ "$rc" = 0 ] || exit 1; for c in secure-boot boot-loader tpm2 kargs image-signature; do jq -e --arg c "$c" "any(.[]; .check == \$c and .status == \"ok\")" /tmp/audit.json > /dev/null || { echo "$c is not ok" >&2; exit 1; }; done'
     check "a secret sealed to the signed PCR 11 & PCR 7 unlocks" bash -c '[ -e /usr/lib/systemd/tpm2-pcr-public-key.pem ] || { echo "the UKI has no signed PCR 11"; exit 0; }; echo s3cret | systemd-creds encrypt --with-key=tpm2-with-public-key --tpm2-pcrs=7 --name=t - /var/tmp/t.cred && systemd-creds decrypt --name=t /var/tmp/t.cred - | grep -qx s3cret'
     check "systemd-tpm2-setup ran & may write the TPM measure log" bash -c 'systemctl is-active -q systemd-tpm2-setup && ! journalctl -b --no-pager -o cat _TRANSPORT=audit + _TRANSPORT=kernel | grep "avc:  denied.*tpm2-measure.log"'
     if [[ -n $CONFEXT ]]; then
         check "the machine's confext merged in the initramfs" bash -c 'journalctl -b -o cat -u systemd-confext-sysroot.service | grep -q "^Finished" && systemd-confext status | grep -q "${0%.raw}"' "$CONFEXT"
+        check "it is where stowah keeps one, beside an older one" bash -c 'cd /var/lib/stowah/confext/$1 && ls -lZ . first before >&2 && [ "$(readlink /var/lib/confexts/$1.raw)" = "$PWD/first/$1.raw" ] && [ -s before/$1.raw ] && sha256sum /usr/share/pki/sigstore/novatron.pub | cut -d" " -f1 | cmp - first/key' - "${CONFEXT%.raw}"
         # the bind shows /etc without the confext over it
         check "its machine ID is the same without the confext" bash -c 'mount --bind /sysroot /mnt && cmp /etc/machine-id /mnt/state/deploy/*/etc/machine-id; rc=$?; umount /mnt; exit $rc'
         check "its user exists, with the password from its credential" bash -c 'getent passwd confuser && [ "$(getent shadow confuser | cut -d: -f2)" = "$(cat /etc/credstore/passwd.hashed-password.confuser)" ]'
@@ -414,6 +432,8 @@ test-uki name cert confext="" confext_cert="":
     # or in the middle of an update
     run 'mkdir /boot/loader/entries.staged && touch /boot/loader/entries.staged/t.conf && ! bootc status 2> /dev/null'
     run 'cd /boot && touch loader/entries/t+3.conf && head -c 2M /dev/urandom | tee EFI/Linux/bootc/01234567-89ab-cdef-0123-456789abcdef > FSCK0000.REC && cp /var/tmp/entries FSCK0001.REC'
+    # the documented way to take a key back
+    run ': > /var/home/provtest/.ssh/authorized_keys'
     reboot_vm
     read -r -d '' second_boot << 'EOF' || true
     check "it boots again, with no failed units" settled
@@ -433,6 +453,7 @@ test-uki name cert confext="" confext_cert="":
     check "the secret sealed last boot still unlocks" bash -c '[ -e /var/tmp/t.cred ] || exit 0; systemd-creds decrypt --name=t /var/tmp/t.cred - | grep -qx s3cret'
     # systemd merges at a start for more than sysexts, & a merge makes /usr writable
     check "/usr is still read-only, as there is no sysext" bash -c '! touch /usr/x'
+    check "an SSH key taken out of its file stays out" test ! -s /var/home/provtest/.ssh/authorized_keys -a -e /var/home/provtest/.ssh/authorized_keys
     check "the root is not grown twice" bash -c '! journalctl -b -o cat -u novatron-growroot | grep "^growing"'
     EOF
     checks "$second_boot"
@@ -517,10 +538,11 @@ _on-machine:
     }
     # settled: no unit failed, or else what each says
     settled() {
-        local failed
-        mapfile -t failed < <(systemctl --failed --no-legend --plain | cut -d' ' -f1)
-        [[ -n ${failed[*]} ]] || return 0
-        systemctl status --no-pager --lines=30 "${failed[@]}"
+        local failed units
+        failed=$(systemctl --failed --no-legend --plain) || return 1
+        [[ -n $failed ]] || return 0
+        mapfile -t units < <(cut -d' ' -f1 <<< "$failed")
+        systemctl status --no-pager --lines=30 "${units[@]}"
         return 1
     }
     # soon COMMAND...: COMMAND succeeds within a minute, or else what it printed last
@@ -711,21 +733,21 @@ test:
         echo "${m:- nothing}"
     }
     all=" probe-ext level-ok probe-confext"
-    # refresh beside a refused image: RC is what it exits, 0 or failed; it never merges, & the good ones stay merged
+    # refresh beside a refused image: it fails, the image never merges, & the good ones stay merged
     refused() {
-        local kind=$1 file=$2 marker=$3 want=$4 rc=0
-        install -D -m 0644 "/var/tmp/ext/$file" "/run/${kind}s/$file"
+        local kind=$1 file=$2 marker=$3 dir=/run/confexts rc=0
+        [[ $kind == confext ]] || dir=/run/extensions
+        install -D -m 0644 "/var/tmp/ext/$file" "$dir/$file" || return 1
         "systemd-$kind" refresh --always-refresh=yes || rc=$?
         echo "exit $rc, merged:$(merged)"
-        rm -f "/run/${kind}s/$file"
-        [[ ! -e $marker && $(merged) == "$all" ]] || return 1
-        if [[ $want == 0 ]]; then [[ $rc == 0 ]]; else [[ $rc != 0 ]]; fi || return 1
+        rm -f "$dir/$file"
+        [[ $rc != 0 && ! -e $marker && $(merged) == "$all" ]] || return 1
         "systemd-$kind" refresh --always-refresh=yes && [[ $(merged) == "$all" ]]
     }
     for f in bad-unsigned bad-other bad-plain; do
-        check "a sysext refresh leaves $f out & merges the rest" refused sysext "$f.raw" "/usr/share/ext-test/$f" 0
+        check "a sysext refresh beside $f fails, & keeps what was merged" refused sysext "$f.raw" "/usr/share/ext-test/$f"
     done
-    check "a confext refresh beside one signed for another certificate fails, & keeps what was merged" refused confext bad-conf.raw /etc/bad-conf failed
+    check "a confext refresh beside one signed for another certificate fails, & keeps what was merged" refused confext bad-conf.raw /etc/bad-conf
     check "a certificate in /run/verity.d is trusted too" bash -c 'install -D -m 0644 /var/tmp/ext/ext-two.crt /run/verity.d/two.crt && install -m 0644 /var/tmp/ext/bad-conf.raw /run/confexts/ && systemd-confext refresh && test -e /etc/bad-conf; rc=$?; rm -f /run/confexts/bad-conf.raw /run/verity.d/two.crt; systemd-confext refresh --always-refresh=yes; exit $rc'
     anyarch() {
         install -D -m 0644 /var/tmp/ext/anyarch.raw /run/extensions/anyarch.raw
@@ -965,7 +987,7 @@ workstation-check:
     # is its own, with graphics firmware, but holds all that the server's does.
     set -euo pipefail
     same() {
-        {{ podman }} run --rm "$1" bash -c 'shopt -s nullglob; ls /usr/lib/modules; rpm -qa "kernel*" | sort
+        {{ podman }} run --rm "$1" bash -euo pipefail -c 'shopt -s nullglob; ls /usr/lib/modules; rpm -qa "kernel*" | sort
             find /usr/lib/modules -type f ! -name initramfs.img -print0 | sort -z | xargs -0 sha256sum
             grep -vE "^(ID_LIKE|VARIANT|VARIANT_ID)=" /usr/lib/os-release | sha256sum - /usr/lib/systemd/{sysext,confext}.conf.d/* /usr/lib/verity.d/*'
     }
@@ -975,10 +997,18 @@ workstation-check:
     {{ podman }} run --rm {{ WORKSTATION_IMAGE }} grep -qx ID_LIKE=novatron-workstation /usr/lib/os-release || {
         echo "the workstation's os-release is not like novatron-workstation, which its sysexts need" >&2; exit 1
     }
-    diff <(same {{ TEST_IMAGE }}) <(same {{ WORKSTATION_IMAGE }}) || {
+    # each on a line of its own, as a failure inside <( ) isn't noticed
+    base=$(same {{ TEST_IMAGE }})
+    ours=$(same {{ WORKSTATION_IMAGE }})
+    diff <(echo "$base") <(echo "$ours") || {
         echo "the workstation's kernel, modules, os-release or extension policy is not its base's" >&2; exit 1
     }
-    lost=$(comm -23 <(initrd {{ TEST_IMAGE }}) <(initrd {{ WORKSTATION_IMAGE }}))
+    base=$(initrd {{ TEST_IMAGE }})
+    ours=$(initrd {{ WORKSTATION_IMAGE }})
+    [[ -n $base ]] || {
+        echo "found no files in the list of the base's initramfs: has lsinitrd changed how it prints them?" >&2; exit 1
+    }
+    lost=$(comm -23 <(echo "$base") <(echo "$ours"))
     [[ -z $lost ]] || {
         echo "the workstation's initramfs lacks what the base's has: $lost" >&2; exit 1
     }
@@ -1147,6 +1177,9 @@ test-workstation *exts:
 ext *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    # here, as every way of publishing it comes by
+    args="{{ args }}"
+    [[ " $args " != *" publish "* || ! -e extensions/nvidia ]] || {{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _nvidia-key
     from=$({{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} _actions mkosi)
     exec {{ quote(just_executable()) }} -f "$from/mkosi/justfile" -d . {{ args }}
 
@@ -1197,7 +1230,6 @@ nvidia-version:
 # Build or test the nvidia sysext on the workstation built here: `just nvidia build`, `just nvidia test`
 [group('for you')]
 nvidia command:
-    command="{{ command }}" && [[ $command != publish ]] || {{ just_executable() }} _nvidia-key
     version=$({{ just_executable() }} nvidia-version) && cd nvidia && sudo env -u XDG_RUNTIME_DIR ACTIONS="${ACTIONS:-}" \
         EXT_BASE={{ WORKSTATION_IMAGE }} EXT_VERSION="$version" {{ just_executable() }} ext {{ command }} nvidia
 
@@ -1284,6 +1316,8 @@ boot name:
     check "brew runs for a user, from a login shell" bash -c 'runuser -l tester -c "brew --version" | grep "^Homebrew "'
     check "& as linuxbrew" bash -c 'cd / && runuser -u linuxbrew -- /home/linuxbrew/.linuxbrew/bin/brew --version | grep "^Homebrew "'
     check "root's brew updates it, as linuxbrew" bash -c 'cd /root && /usr/bin/brew update'
+    # with a brew that says who runs it
+    check "root's lookups run as linuxbrew too" bash -c 'b=/home/linuxbrew/.linuxbrew/bin/brew; mv $b $b.real && printf "#!/bin/sh\nid -un\n" | install -m 0755 /dev/stdin $b; out=$(cd / && /usr/bin/brew list); mv -f $b.real $b; echo "$out"; [ "$out" = linuxbrew ]'
     printf '%s\n' 'brew "hello"' > /etc/Brewfile
     mkdir -p /etc/stowah
     printf '%s\n' '[brew.tools]' 'file = "/etc/Brewfile"' 'user = "linuxbrew"' > /etc/stowah/config.toml
@@ -1391,7 +1425,7 @@ boot name:
     }
     echo "ok   a machine's rule in /etc/novatron/firewall.d lets Cockpit in from outside"
 
-# Push the sealed image NAME, not signed yet, as COMMIT's for ARCH: `publish` takes it from there
+# Push the sealed image NAME, not signed yet, as COMMIT's for ARCH. `publish` takes it by its digest, which goes to output/digests
 [group('only CI')]
 push name commit arch:
     #!/usr/bin/env bash
@@ -1404,9 +1438,10 @@ push name commit arch:
         dnf -yq install sbsigntools > /dev/null
         set -- /boot/EFI/Linux/*.efi
         (( $# == 1 )) && sbverify --cert /cert.pem "$1"'
-    {{ podman }} push "${built%:*}:{{ sealed_tag }}" "$repo:{{ version }}-{{ commit }}-{{ arch }}"
+    mkdir -p output/digests
+    {{ podman }} push --digestfile "output/digests/{{ name }}-{{ arch }}" "${built%:*}:{{ sealed_tag }}" "$repo:{{ version }}-{{ commit }}-{{ arch }}"
 
-# Sign COMMIT's image NAME with KEY, move the tag VERSION to it, & name it VERSION-YYYYMMDD too
+# Sign COMMIT's image NAME, both architectures as in output/digests, with KEY. Then move the tag VERSION to it, & name it VERSION-YYYYMMDD too
 [group('only CI')]
 publish name commit key:
     #!/usr/bin/env bash
@@ -1416,28 +1451,101 @@ publish name commit key:
     trap 'rm -rf "$conf"' EXIT
     podman manifest rm "$list" 2> /dev/null || true
     podman manifest create "$list"
-    n=0
     for arch in amd64 arm64; do
-        if skopeo inspect --raw "docker://$repo:{{ version }}-{{ commit }}-$arch" > /dev/null 2>&1; then
-            podman manifest add "$list" "docker://$repo:{{ version }}-{{ commit }}-$arch"
-            n=$((n + 1))
-        else
-            echo "::warning::{{ name }}'s sealed image for $arch is not published: MOK_PRIVATE_KEY is not set, or its build failed"
-        fi
+        # the digest says what was tested, as anyone who may push can move a tag. If one is missing, all stops before 45 moves
+        digest=$(< "output/digests/{{ name }}-$arch") tag=$repo:{{ version }}-{{ commit }}-$arch
+        now=$(skopeo inspect --raw "docker://$tag" | sha256sum | cut -d' ' -f1)
+        [[ $digest == "sha256:$now" ]] || {
+            echo "$tag is no longer what this build pushed, so nothing is published: a later run built this commit again, which then is the one to publish, or somebody else moved the tag" >&2; exit 1
+        }
+        podman manifest add "$list" "docker://$repo@$digest"
     done
-    ((n)) || exit 0
     staged=docker://$repo:{{ version }}-staged
-    podman manifest push --all "$list" "$staged"
+    podman manifest push --all --digestfile "$conf/digest" "$list" "$staged"
+    pushed=docker://$repo@$(< "$conf/digest")
     : > "$conf/pass"
     printf 'docker:\n  %s:\n    use-sigstore-attachments: true\n' "$repo" > "$conf/r.yaml"
     skopeo --registries.d "$conf" copy --all --sign-by-sigstore-private-key "{{ key }}" --sign-passphrase-file "$conf/pass" \
-        --sign-identity "$repo:{{ version }}" "$staged" "$staged"
+        --sign-identity "$repo:{{ version }}" "$pushed" "$staged"
     # only if the machines' key takes the signature
     jq -n --arg repo "$repo" --arg key "$PWD/cosign.pub" '{default: [{type: "reject"}], transports: {docker: {($repo): [
         {type: "sigstoreSigned", keyPath: $key, signedIdentity: {type: "matchRepository"}}]}}}' > "$conf/policy.json"
-    skopeo --policy "$conf/policy.json" --registries.d "$conf" copy --all "$staged" "docker://$repo:{{ version }}"
+    skopeo --policy "$conf/policy.json" --registries.d "$conf" copy --all "$pushed" "docker://$repo:{{ version }}"
     # by its day too, to go back to: no machine follows it
-    skopeo copy --all "$staged" "docker://$repo:{{ version }}-$(date +%Y%m%d)"
+    skopeo copy --all "$pushed" "docker://$repo:{{ version }}-$(date +%Y%m%d)"
+
+# Try `publish` & what stops an old commit, with a registry on this computer & a key made for it: takes seconds
+[group('for you')]
+test-publish:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" publish.XXXXXX) registry=""
+    cleanup() {
+        [[ -z $registry ]] || podman rm -f "$registry" > /dev/null
+        podman manifest rm localhost/server-list > /dev/null 2>&1 || true
+        podman rmi -f localhost/test-publish-{good,other}-{amd64,arm64} > /dev/null 2>&1 || true
+        rm -rf "${work:?}"
+    }
+    trap cleanup EXIT
+    fail() {
+        echo "FAIL $*" >&2
+        cat "$work/log" >&2
+        exit 1
+    }
+    registry=$(podman run -d --rm -p 127.0.0.1::5000 docker.io/library/registry:2)
+    REGISTRY=$(podman port "$registry" 5000)
+    export REGISTRY CONTAINERS_REGISTRIES_CONF=$work/registries.conf
+    printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "$REGISTRY" > "$work/registries.conf"
+    # Ubuntu's skopeo doesn't know that variable, only the file in the home folder
+    install -Dm644 "$work/registries.conf" "$work/home/.config/containers/registries.conf"
+    install -Dm755 /dev/stdin "$work/bin/skopeo" <<< $'#!/bin/sh\n'"HOME='$work/home' exec '$(command -v skopeo)' \"\$@\""
+    PATH=$work/bin:$PATH
+    repo=$REGISTRY/novatron/fedora/server
+
+    # this justfile in a repository of its own, whose cosign.pub is the test's
+    mkdir -p "$work/repo/output/digests" && cp justfile "$work/repo/" && cd "$work/repo"
+    : > ../pass
+    skopeo generate-sigstore-key --output-prefix key --passphrase-file ../pass > /dev/null
+    mv key.pub cosign.pub
+    just=("{{ just_executable() }}" -f "$work/repo/justfile")
+    for what in good other; do
+        for arch in amd64 arm64; do
+            printf 'FROM scratch\nLABEL what=%s\n' "$what" | podman build -q --platform "linux/$arch" -t "localhost/test-publish-$what-$arch" - > /dev/null
+        done
+    done
+    # push WHAT ARCH [OPTION...]: as commit abc's
+    push() { podman push -q "${@:3}" "localhost/test-publish-$1-$2" "$repo:{{ version }}-abc-$2"; }
+    for arch in amd64 arm64; do push good "$arch" --digestfile "output/digests/fedora-$arch"; done
+    published() { skopeo inspect --raw "docker://$repo:{{ version }}" | jq -r '.manifests[] | "\(.platform.architecture) \(.digest)"' | sort; }
+    good=$(for arch in amd64 arm64; do echo "$arch $(< "output/digests/fedora-$arch")"; done)
+
+    # refused WHAT: publishing fails, & the tag stays as it is
+    refused() {
+        ! "${just[@]}" publish fedora abc key.private > ../log 2>&1 || fail "it published $1"
+        [[ $(skopeo list-tags "docker://$repo" | jq '.Tags | index("{{ version }}")') == null ]] || fail "$1 moved the tag {{ version }}"
+        echo "ok   $1 stops it"
+    }
+    mv output/digests/fedora-arm64 ..
+    refused "a missing architecture"
+    mv ../fedora-arm64 output/digests/
+    push other amd64
+    refused "another image at the tag of one it built"
+    push good amd64
+    "${just[@]}" publish fedora abc key.private > ../log 2>&1 || fail "it doesn't publish what was built"
+    [[ $(published) == "$good" ]] || fail "it published $(published), not $good"
+    echo "ok   it publishes both architectures as they were built, signed"
+
+    git init -q -b main && git remote add origin .
+    commit() { mkdir -p extensions && date +%N > "$1" && git add "$1" && git -c user.name=test -c user.email=test commit -qm test; }
+    commit justfile-notes
+    old=$(git rev-parse HEAD)
+    commit extensions/notes
+    [[ -z $("${just[@]}" _newer "$old") ]] || fail "a later commit to the sysexts alone keeps an image from being published"
+    echo "ok   a later commit to the sysexts alone doesn't stop a commit"
+    commit justfile-notes
+    REGISTRY_KEY=x "${just[@]}" ci-publish "$old" > ../log 2>&1 || fail "an old commit turns the run red"
+    grep -q "::notice::not published" ../log || fail "an old commit isn't stopped"
+    echo "ok   an old commit ends calmly, & isn't published"
 
 # Tell the workflow to build no image, with skip=true, if a pull request is for documents, lint or sysexts alone
 [group('only CI')]
@@ -1488,6 +1596,12 @@ ci-nvidia-build:
     [[ -z $MOK_PRIVATE_KEY ]] || (umask 077 && base64 -d <<< "$MOK_PRIVATE_KEY" > nvidia/mok.key)
     {{ quote(just_executable()) }} nvidia build
 
+# Test the nvidia sysext on this runner, which runs what is in it, as root. A test key signed its modules, so publishing must refuse it
+[group('only CI')]
+ci-nvidia-test: (nvidia "test")
+    cd nvidia && ! {{ quote(just_executable()) }} ext publish nvidia 2> ../output/refused
+    grep "a test key signed" output/refused
+
 # Build a machine's confext, as a sealed install gets one, signed with a key made for this
 [group('only CI')]
 ci-confext:
@@ -1517,6 +1631,11 @@ ci-keys:
     printf '%s\n' "$EXTENSION_KEY" > keys/extension.key
     printf '%s\n' "$REGISTRY_KEY" > keys/registry.key
 
+# The commits on main after COMMIT that the workflow Build runs for too: not those to the sysexts alone, as there
+_newer commit:
+    @git fetch -q origin main
+    @git rev-list "{{ commit }}..FETCH_HEAD" -- . ':!extensions' ':!.github/workflows/sysexts.yaml'
+
 # Publish the nvidia sysext, if it was built, & then COMMIT's images, with the keys that `ci-keys` takes
 [group('only CI')]
 ci-publish commit:
@@ -1525,11 +1644,15 @@ ci-publish commit:
     [[ -n $REGISTRY_KEY ]] || {
         echo "::warning::not published: the SIGNING_PRIVATE_KEY secret is not set"; exit 0
     }
+    # Else an old run that is started again takes every machine back. Not an error, as a run that had to wait finds newer ones too
+    newer=$({{ quote(just_executable()) }} _newer "{{ commit }}")
+    [[ -z $newer ]] || {
+        echo "::notice::not published: main has newer commits, & their own run publishes"; exit 0
+    }
     {{ quote(just_executable()) }} ci-keys
     umask 077
     # the nvidia sysext first, so a machine never updates to a kernel with no driver
     if [[ ! -e nvidia/output/published ]]; then
-        {{ quote(just_executable()) }} _nvidia-key
         version=$({{ quote(just_executable()) }} nvidia-version)
         (cd nvidia && EXT_VERSION=$version {{ quote(just_executable()) }} ext publish nvidia)
     fi
