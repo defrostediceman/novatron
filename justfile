@@ -1614,6 +1614,10 @@ ci-confext:
 ci-sealed arch:
     #!/usr/bin/env bash
     set -euo pipefail
+    # main has both keys, a pull request neither
+    [[ ${MOK_PRIVATE_KEY:+x} == "${PCR_PRIVATE_KEY:+x}" ]] || {
+        echo "only one of MOK_PRIVATE_KEY & PCR_PRIVATE_KEY is set: both belong in the environment publish" >&2; exit 1
+    }
     arch="{{ arch }}"
     for name in workstation fedora; do
         {{ quote(just_executable()) }} seal-uki "$name" "$RUNNER_TEMP/uki-$name"
