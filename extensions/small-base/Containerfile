@@ -1,0 +1,21 @@
+# The same files that the other sysexts of this build were made & tested with, so their versions fit together
+ARG BASE
+FROM ${BASE} AS server
+RUN <<'EOF'
+set -euo pipefail
+mkdir /out && cd /
+{
+    # the cockpit sysext needs these: QEMU loads liburing, & swtpm is a guest's TPM
+    rpm -ql liburing libtpms swtpm swtpm-libs
+    # tools, without the services smartd & auditd: those have their settings in /etc
+    rpm -ql smartmontools audit-rules | grep -E '/(smartctl|auditctl)(\.8\.gz)?$|/drivedb\.h$|/share/licenses/'
+    # Podman's login for a registry, from a sealed credential
+    echo /usr/libexec/registry-login
+    echo /usr/lib/systemd/system/registry-login.service
+    echo /usr/lib/systemd/system/user-runtime-dir@.service.d/50-registry-login.conf
+} | grep -v /.build-id/ | while read -r f; do [[ ! -f $f ]] || cp -P --parents "$f" /out; done
+mkdir /out/usr/lib/systemd/system/multi-user.target.wants
+ln -s ../registry-login.service /out/usr/lib/systemd/system/multi-user.target.wants/
+EOF
+FROM scratch
+COPY --from=server /out/ /

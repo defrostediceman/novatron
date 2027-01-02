@@ -1,0 +1,15 @@
+# The image that this runs on has all of it too. `just test-small-base` shows that nothing else is missing where it hasn't
+for f in /usr/lib64/{liburing,liburing-ffi}.so.2 /usr/lib64/libtpms.so.0 /usr/lib64/swtpm/libswtpm_libtpms.so.0; do
+    grep -Fxq "$(readlink -f "$f")" /files
+done
+for f in /usr/bin/{swtpm,smartctl,auditctl} /usr/share/smartmontools/drivedb.h /usr/libexec/registry-login \
+    /usr/lib/systemd/system/{registry-login.service,user-runtime-dir@.service.d/50-registry-login.conf}; do
+    grep -Fxq "$f" /files
+done
+swtpm --version
+smartctl --version
+auditctl -v
+[[ -L /usr/lib/systemd/system/multi-user.target.wants/registry-login.service ]]
+# one library more may be one that a smaller base has in another version, & this would hide it
+libraries=$(sed -nE 's,^/usr/lib64/(.*/)?(lib[^/]+)\.so.*,\2,p' /files | sort -u | xargs)
+[[ $libraries == "libswtpm_libtpms libtpms liburing liburing-ffi" ]]

@@ -33,6 +33,7 @@ jobs:
       - uses: defrostediceman/actions/mkosi@fa4a7e9fe8f1e63a67a007953f3870d4e3b6f6cc
         with:
           run: each build test
+      - run: just test-small-base
       # These are booted too. The arm64 runners have no KVM
       - if: matrix.runner == 'ubuntu-latest'
         run: |
