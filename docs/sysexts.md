@@ -18,6 +18,7 @@ A sysext adds programs to `/usr` without a new image. Each is a folder in [exten
 | [`hardware`](#network-firmware-bench--hardware) | a machine on real hardware: its network cards, PCI devices, board and interrupts, and [firmware updates](#firmware-updates) |
 | [`bench`](#network-firmware-bench--hardware) | a hardware bench: phones and boards over USB, SD cards through a USB-SD-Mux, arm64 containers on an x86-64 machine |
 | [`wireshark`](#wireshark) | Wireshark, for the workstation or Aurora: looks at network traffic, and captures it without root |
+| [`keyd`](#keyd) | gives keys other functions, such as another one when held. Nothing changes until a machine brings its settings |
 | [`sudo`](#sudo) | a real `sudo`, for a machine whose scripts call it. The others have `run0` |
 | [`small-base`](#small-base) | what `cockpit` needs & novatron's image has, for a machine on a smaller Fedora base |
 
@@ -536,6 +537,20 @@ run0 fwupdmgr update        # installs it. It asks first
 - **To open captures with a double-click,** choose Wireshark once in Files, or name it in the confext's `/etc/xdg/mimeapps.list`. The list of
   programs for each type of file is the OS's, and one here would hide it.
 - **USB traffic** needs the group `usbmon` and `run0 modprobe usbmon`. It includes what is typed on a USB keyboard.
+
+## keyd
+
+[keyd](https://github.com/rvaiya/keyd) gives keys other functions: one for a tap and another when held, for instance. Fedora doesn't have it, so
+[its Containerfile](../extensions/keyd/Containerfile) compiles a release, whose commit is pinned there.
+
+- **By itself it does nothing.** A machine brings its settings in its confext, as `/etc/keyd/NAME.conf`, and a link that starts it:
+  `/etc/systemd/system/multi-user.target.wants/keyd.service` to `/usr/lib/systemd/system/keyd.service`. It counts from the next start on.
+- **If the keyboard goes wrong,** press Backspace, Escape and Enter together. That ends keyd, and nothing starts it again until the next start.
+- **It runs as root,** and so does every `command()` in its settings. There is no group `keyd` here, as its members could become root through it.
+  keyd says so in its log, which does no harm: root alone can use `keyd listen` and `keyd bind`.
+- **It reads each keyboard, and types on one of its own.** libinput takes that one for an external keyboard. So that a laptop's touchpad still goes off while
+  typing, the confext needs `/etc/libinput/local-overrides.quirks`: [keyd's README](https://github.com/rvaiya/keyd#faqs) has its lines.
+- **A newer version:** change `KEYD_VERSION` and `KEYD_COMMIT` in the Containerfile. `git ls-remote https://github.com/rvaiya/keyd 'v*'` shows both.
 
 ## sudo
 

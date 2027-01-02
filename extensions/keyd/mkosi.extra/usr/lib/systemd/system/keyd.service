@@ -1,0 +1,13 @@
+# Nothing here starts it: a machine that wants it does, in its confext
+[Unit]
+Description=Give keys other functions
+Documentation=man:keyd(1)
+ConditionPathExistsGlob=/etc/keyd/*.conf
+
+# No Restart=: Backspace, Escape & Enter together end keyd, & the keyboard must be an ordinary one after that
+[Service]
+ExecStart=/usr/bin/keyd
+# what it says when systemd stops it
+SuccessExitStatus=15
+# so that who waits for the next one doesn't find the old one's
+ExecStopPost=rm -f /run/keyd.socket
