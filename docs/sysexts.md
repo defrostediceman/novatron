@@ -18,6 +18,7 @@ A sysext adds programs to `/usr` without a new image. Each is a folder in [exten
 | [`hardware`](#network-firmware-bench--hardware) | a machine on real hardware: its network cards, PCI devices, board and interrupts, and [firmware updates](#firmware-updates) |
 | [`bench`](#network-firmware-bench--hardware) | a hardware bench: phones and boards over USB, SD cards through a USB-SD-Mux, arm64 containers on an x86-64 machine |
 | [`sudo`](#sudo) | a real `sudo`, for a machine whose scripts call it. The others have `run0` |
+| [`small-base`](#small-base) | what `cockpit` needs & novatron's image has, for a machine on a smaller Fedora base |
 
 A machine names the ones it wants in its [stowah](https://github.com/defrostediceman/stowah) configuration, and stowah keeps
 them up to date:
@@ -436,6 +437,35 @@ rm -r a b
 The login page is in `cockpit-ws`, & most others are in `cockpit-system`. Files that end in `.gz` can't be patched. When a new Cockpit
 changes those lines, or one beside them, the build stops & names the patch, & machines keep what they have: make the patch
 again, or delete it if Cockpit has the fix now.
+
+## small-base
+
+`cockpit` & the others are built on novatron's server image, & leave out what that has. This sysext holds that rest, for a machine
+on a smaller Fedora 45 base, beside `cockpit`. Not for novatron's own images: it would only hide the same files there.
+
+| What | For |
+|---|---|
+| `liburing` | QEMU, which doesn't start without it |
+| `swtpm` & its libraries | a guest's virtual TPM |
+| `smartctl` | the health of a disk. `smartd`, which watches them, isn't in it: its settings are in `/etc` |
+| `auditctl` | the kernel's audit rules. Without auditd, which isn't in it, the records go to the journal |
+| `registry-login` & its units | [Podman's login](images.md) for a registry, if the machine has the credential `stowah.registry` |
+
+- **Its versions fit `cockpit`'s,** as [its Containerfile](../extensions/small-base/Containerfile) copies the files out of the same server image
+  that `cockpit` is built on, in the same run. No file can be in both.
+- **The base must still have** what belongs to its systemd or can't be in a sysext: the package `systemd-container`, & the SELinux rules of
+  `cockpit-ws-selinux` & `swtpm-selinux`.
+- **After a merge at runtime,** `systemctl start registry-login` does what the next start would. At a start it runs by itself if the sysexts
+  merge in the initramfs, as on a sealed image. On another base, they merge too late for that.
+- **If the base gets one of these packages itself,** this sysext hides it. So take the entry out of the machine's stowah configuration
+  once the base has them all.
+- `just test-small-base` merges it with `cockpit` on Fedora's own bootc image, & fails if a library is missing there. CI runs it on
+  both architectures. Add a missing one's package to the Containerfile. Another base may lack more. On the machine, this prints
+  what its programs miss:
+
+  ```sh
+  for f in /usr/bin/* /usr/libexec/*; do ldd "$f" 2> /dev/null | grep 'not found' | sed "s|^|$f:|"; done
+  ```
 
 ## network, firmware, bench & hardware
 

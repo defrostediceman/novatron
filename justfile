@@ -1049,6 +1049,42 @@ ext *args:
     fi
     exec {{ quote(just_executable()) }} -f "$from/mkosi/justfile" -d . {{ args }}
 
+# Merge cockpit & small-base, once both are built, on Fedora's own bootc image, which has less than novatron's: no library may be missing
+[group('for you')]
+test-small-base:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    arch={{ if arch() == "aarch64" { "arm64" } else { "x86-64" } }} images=()
+    for n in cockpit small-base; do
+        f=$PWD/output/$n-$arch/$n.raw
+        [[ -e $f ]] || { echo "it isn't built yet: just ext build $n" >&2; exit 1; }
+        images+=(-v "$f:/images/$n.raw:ro")
+    done
+    {{ podman }} run -qi --rm --privileged --network=none --pull=newer --tmpfs /run -v /dev:/dev "${images[@]}" \
+        -v "$PWD/extensions/small-base/test:/test:ro" quay.io/fedora/fedora-bootc:{{ version }} bash -euo pipefail -s << 'EOF'
+    fail() { echo "FAIL $*" >&2; exit 1; }
+    for n in cockpit small-base; do
+        in=$(mktemp -d) start=$(sfdisk -qlo Start /images/$n.raw | sed -n 2p)
+        mount -t erofs -o "ro,loop,offset=$((start * 512))" /images/$n.raw "$in"
+        (cd "$in" && find . ! -type d -printf '/%P\n') > /tmp/$n
+        umount "$in"
+    done
+    ln -s /tmp/small-base /files # as its test has it
+    hidden=$(while read -r f; do [[ ! -e $f && ! -L $f ]] || echo "$f"; done < /files)
+    [[ -z $hidden ]] || echo "note: Fedora's image has these by now, & small-base hides them: $hidden"
+
+    mkdir /run/extensions && ln -s /images/*.raw /run/extensions
+    mount --make-rshared /
+    systemd-sysext merge --no-reload --mutable=no --image-policy='*' > /tmp/log 2>&1 || { cat /tmp/log; fail "they don't merge"; }
+    missing=$(cat /tmp/{cockpit,small-base} | while read -r f; do ldd "$f" 2> /dev/null | grep 'not found' | sed "s|^|$f:|" || true; done)
+    [[ -z $missing ]] || fail "libraries are missing. Add their packages to small-base: $missing"
+    bash -euo pipefail -x /test > /tmp/log 2>&1 < /dev/null || { cat /tmp/log; fail "the test of small-base"; }
+    for f in /usr/bin/qemu-system-*; do "$f" --version | head -1; done
+    # a guest's TPM, made with both: swtpm_setup is in cockpit, & starts swtpm
+    swtpm_setup --tpm2 --tpm-state "$(mktemp -d)" --config <(:) > /tmp/log 2>&1 || { cat /tmp/log; fail "swtpm"; }
+    echo "ok   cockpit & small-base work on Fedora's own bootc image"
+    EOF
+
 # What the published nvidia sysext is made of, as a version: its files, & the certificates & key that machines trust it by
 [group('only CI')]
 nvidia-version:
