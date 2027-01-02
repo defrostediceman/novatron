@@ -1,0 +1,19 @@
+# keyd at a pinned commit
+FROM quay.io/fedora/fedora:45 AS build
+ARG KEYD_VERSION=2.6.0
+ARG KEYD_COMMIT=7c0aecb8bfd34dc8642bf4eefd2e59c89e61cec3
+RUN dnf -yq install gcc git-core glibc-devel make scdoc
+RUN <<'EOF'
+set -euo pipefail
+git clone -q --depth 1 --branch "v$KEYD_VERSION" https://github.com/rvaiya/keyd /keyd
+cd /keyd
+[ "$(git rev-parse HEAD)" = "$KEYD_COMMIT" ] || { echo "keyd v$KEYD_VERSION is not $KEYD_COMMIT" >&2; exit 1; }
+# the man page names the day, make PREFIX=/usr all man a new day would make this sysext a new one
+SOURCE_DATE_EPOCH=0 make PREFIX=/usr all man
+install -D -m 0755 bin/keyd /out/usr/bin/keyd
+install -D -m 0644 data/keyd.1.gz /out/usr/share/man/man1/keyd.1.gz
+install -D -m 0644 LICENSE /out/usr/share/licenses/keyd/LICENSE
+EOF
+
+FROM scratch
+COPY --from=build /out/ /

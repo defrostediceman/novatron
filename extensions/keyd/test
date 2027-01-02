@@ -1,0 +1,11 @@
+[[ $(keyd --version) == "keyd v"* ]]
+# It starts with what a machine has in /etc/keyd, & alone it changes no key
+[[ ! -e /etc/keyd ]]
+! find /usr/lib/systemd/system/*.wants /usr/lib/systemd/system/*.requires -name 'keyd*' | grep . || exit 1
+systemd-analyze verify --man=no --generators=no --recursive-errors=no keyd.service
+# It takes settings that are right, & says what is wrong
+mkdir /etc/keyd
+printf '%s\n' '[ids]' '*' '[main]' 'space = timeout(space, 300, layer(held))' '[held]' > /etc/keyd/default.conf
+keyd check
+echo 'capslock = nonsense' >> /etc/keyd/default.conf
+! keyd check || exit 1
