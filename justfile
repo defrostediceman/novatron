@@ -300,6 +300,13 @@ test-uki name cert confext="" confext_cert="":
     [[ "{{ name }}" != fedora ]] || printf 'microcode\n' >> "$work/addons"
     printf '{"auths":{"registry.example":{"auth":"dGVzdDp0ZXN0"}}}' > "$work/registry"
     mkdir -p "$work/tree/lib/provision-test" && printf 'kept\n' > "$work/tree/lib/provision-test/state"
+    # stowah's records from a previous install, if there is a confext, which the new one goes beside
+    if [[ -n $confext ]]; then
+        before=lib/stowah/confext/${confext%.raw}/before
+        mkdir -p "$work/tree/$before" "$work/tree/lib/confexts"
+        cp "$work/$confext" "$work/tree/$before/"
+        ln -s "/var/$before/$confext" "$work/tree/lib/confexts/"
+    fi
     cat > "$work/machine" << EOT
     # the machine
     hostname overridden
@@ -314,7 +321,16 @@ test-uki name cert confext="" confext_cert="":
     bootc-arg --target-imgref=$repo:{{ version }}
     EOT
     ext=()
-    [[ -z $confext ]] || ext=(--confext "/work/$confext")
+    [[ -z $confext ]] || ext=(--confext "/work/$confext" --confext-key cosign.pub)
+    cp cosign.pub "$work/"
+    : > "$work/empty"
+    for option in password-hash-file ssh-key-file; do
+        refused=$({{ podman }} run --rm --security-opt label=disable -v "$work:/work" -w /work "${built%:*}:{{ sealed_tag }}" \
+            novatron-provision disk none.raw --user provtest --ssh-key key "--$option" empty 2>&1 || true)
+        grep "^novatron-provision: empty " <<< "$refused" || {
+            echo "boot: novatron-provision took an empty file for --$option: $refused" >&2; exit 1
+        }
+    done
     {{ podman }} run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
         -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$work:/work" -w /work "${built%:*}:{{ sealed_tag }}" \
         novatron-provision disk disk.raw --machine machine --hostname novatron-test \
@@ -391,6 +407,7 @@ test-uki name cert confext="" confext_cert="":
     }
     check "& a new session of wheel has it from the first command on" first_session
     check "the provisioned file" bash -c '[ "$(cat /etc/provision-test)" = provisioned ] && stat -c %a /etc/provision-test | grep -qx 640'
+    check "what is in it can be read by root alone" bash -c 'stat -c %a /etc/tmpfiles.d/50-novatron-provision.conf | grep -qx 600'
     check "the UKI add-on it turns on is on the ESP, for the next boot" bash -c 'cmp /usr/lib/novatron/uki-addons/debugfs-off.addon.efi "$(bootctl --print-esp-path)/loader/addons/novatron-debugfs-off.addon.efi"'
     check "novatron-audit finds nothing failing, & Secure Boot, the UKI, the TPM, the arguments & the update's signature ok" bash -c 'novatron-audit --json > /tmp/audit.json; rc=$?; jq -r ".[] | \"\(.status) \(.check) \(.detail)\"" /tmp/audit.json >&2; [ "$rc" = 0 ] || exit 1; for c in secure-boot boot-loader tpm2 kargs image-signature; do jq -e --arg c "$c" "any(.[]; .check == \$c and .status == \"ok\")" /tmp/audit.json > /dev/null || { echo "$c is not ok" >&2; exit 1; }; done'
     check "a secret sealed to the signed PCR 11 & PCR 7 unlocks" bash -c '[ -e /usr/lib/systemd/tpm2-pcr-public-key.pem ] || { echo "the UKI has no signed PCR 11"; exit 0; }; echo s3cret | systemd-creds encrypt --with-key=tpm2-with-public-key --tpm2-pcrs=7 --name=t - /var/tmp/t.cred && systemd-creds decrypt --name=t /var/tmp/t.cred - | grep -qx s3cret'
@@ -398,6 +415,7 @@ test-uki name cert confext="" confext_cert="":
     if [[ -n $CONFEXT ]]; then
         check "the machine's confext merged in the initramfs" bash -c 'journalctl -b -o cat -u systemd-confext-sysroot.service | grep -q "^Finished" && systemd-confext status | grep -q "${0%.raw}"' "$CONFEXT"
         # the bind shows /etc without the confext over it
+        check "it is where stowah keeps one, beside an older one" bash -c 'cd /var/lib/stowah/confext/$1 && ls -lZ . first before >&2 && [ "$(readlink /var/lib/confexts/$1.raw)" = "$PWD/first/$1.raw" ] && [ -s before/$1.raw ] && sha256sum /usr/share/pki/sigstore/novatron.pub | cut -d" " -f1 | cmp - first/key' - "${CONFEXT%.raw}"
         check "its machine ID is the same without the confext" bash -c 'mount --bind /sysroot /mnt && cmp /etc/machine-id /mnt/state/deploy/*/etc/machine-id; rc=$?; umount /mnt; exit $rc'
         check "its user exists, with the password from its credential" bash -c 'getent passwd confuser && [ "$(getent shadow confuser | cut -d: -f2)" = "$(cat /etc/credstore/passwd.hashed-password.confuser)" ]'
     fi
@@ -414,6 +432,8 @@ test-uki name cert confext="" confext_cert="":
     # or in the middle of an update
     run 'mkdir /boot/loader/entries.staged && touch /boot/loader/entries.staged/t.conf && ! bootc status 2> /dev/null'
     run 'cd /boot && touch loader/entries/t+3.conf && head -c 2M /dev/urandom | tee EFI/Linux/bootc/01234567-89ab-cdef-0123-456789abcdef > FSCK0000.REC && cp /var/tmp/entries FSCK0001.REC'
+    # the documented way to take a key back
+    run ': > /var/home/provtest/.ssh/authorized_keys'
     reboot_vm
     read -r -d '' second_boot << 'EOF' || true
     check "it boots again, with no failed units" settled
@@ -433,6 +453,7 @@ test-uki name cert confext="" confext_cert="":
     check "the secret sealed last boot still unlocks" bash -c '[ -e /var/tmp/t.cred ] || exit 0; systemd-creds decrypt --name=t /var/tmp/t.cred - | grep -qx s3cret'
     # systemd merges at a start for more than sysexts, & a merge makes /usr writable
     check "/usr is still read-only, as there is no sysext" bash -c '! touch /usr/x'
+    check "an SSH key taken out of its file stays out" test ! -s /var/home/provtest/.ssh/authorized_keys -a -e /var/home/provtest/.ssh/authorized_keys
     check "the root is not grown twice" bash -c '! journalctl -b -o cat -u novatron-growroot | grep "^growing"'
     EOF
     checks "$second_boot"

@@ -4,27 +4,43 @@ You need a live Linux USB that has podman, such as [Fedora Workstation's](https:
 and memory for the image: about 1 GB for the server, 2.6 GB for the workstation.
 
 1. On your own computer, beside your clone of this repository, make a folder with what the machine needs: the hash of your password,
-   your public SSH key, and the certificate that novatron's boot files are signed for. Copy it to the live system.
+   your public SSH key, the certificate that novatron's boot files are signed for, and the key that its images are signed with. Copy it to
+   the live system.
 
    ```sh
    mkdir NAME && cd NAME
    openssl passwd -6 > hash
    cp ~/.ssh/id_ed25519.pub keys
    openssl x509 -in ../novatron/nvidia/mok.crt -outform DER -out mok.der
+   cp ../novatron/cosign.pub ../novatron/fedora/system-files/usr/share/containers/registries.d/novatron.yaml .
    ```
 
+   If `openssl passwd` says `Verify failure`, the two passwords differed and `hash` is empty: run it again.
+
 2. Turn Secure Boot off in the machine's firmware and start the live system. In that folder, become root with `sudo -s`, which stays
-   in the folder, and run this. **It erases the disk:**
+   in the folder. Fetch the image first, so that podman checks who signed it before anything in it runs as root:
 
    ```sh
-   podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t -v /dev:/dev \
+   install -D -m 0644 novatron.yaml /etc/containers/registries.d/novatron.yaml
+   cat > policy.json << EOF
+   {"default": [{"type": "reject"}], "transports": {"docker": {"ghcr.io/defrostediceman/novatron": [
+     {"type": "sigstoreSigned", "keyPath": "$PWD/cosign.pub", "signedIdentity": {"type": "matchRepository"}}]}}}
+   EOF
+   podman pull --signature-policy policy.json ghcr.io/defrostediceman/novatron/fedora/server:45
+   ```
+
+   If it says `Source image rejected`, stop there: novatron didn't sign that image. Else run this. **It erases the disk:**
+
+   ```sh
+   podman run --rm --pull=never --privileged --pid=host --security-opt label=type:unconfined_t -v /dev:/dev \
        -v /var/lib/containers:/var/lib/containers -v "$PWD:/work" -w /work \
        ghcr.io/defrostediceman/novatron/fedora/server:45 \
        novatron-provision install /dev/DISK --hostname NAME --user YOU:1000:wheel \
        --password-hash-file hash --ssh-key-file keys --file /etc/novatron/mok.der=mok.der -- --wipe
    ```
 
-   For a desktop it is `workstation:45`. If the machine has a confext, add `--confext NAME.raw`, and see
+   For a desktop it is `workstation:45`, in both. If the machine has a confext, add `--confext NAME.raw --confext-key FILE`
+   ([what these are](#what-novatron-provision-does)), and see
    [which certificate it needs](#a-confext-with-a-certificate-of-its-own), or the first boot goes without it.
 
 3. Reboot, and log in over SSH.
@@ -51,6 +67,7 @@ hostname NAME
 # only for a disk image
 size 32G
 confext NAME.raw
+confext-key confext.pub
 var-tree var
 
 user you:1000:wheel
@@ -71,17 +88,43 @@ bootc-arg --wipe
   are more likely mistakes.
 - The machine's details go into the install's `/etc` as the drop-ins systemd reads at boot, labelled as the image's
   policy labels them: `/etc/hostname`; `sysusers.d` & `credstore/passwd.hashed-password.<user>` for
-  `systemd-sysusers`; `tmpfiles.d` for the home (from `/etc/skel`), `authorized_keys` & the files, which are made at the
-  first boot if they are not there.
-- The password goes in only as a hash.
-- `--confext FILE.raw` puts a signed confext in place, ready to merge at the first boot, & `--var-tree DIR`
-  copies a folder into `/var`, labelled, such as what stowah fetched on a machine's previous install.
+  `systemd-sysusers`; `tmpfiles.d` for the home (from `/etc/skel`), `authorized_keys` & the files, which are made at
+  any boot if they are not there. So [deleting one](#take-a-key-or-a-user-away) doesn't last.
+- The password goes in only as a hash. An empty hash file is refused, & so is an SSH key file with no key.
+- A secret goes in with `--seal`, or with `--file` & a mode such as `0600`: then only root can read it on the machine. Never put one in a
+  confext, which every user of the machine can read.
+- `--confext NAME.raw` puts a signed confext in place, ready to merge at the first boot. It goes where stowah keeps the versions it
+  fetches, `/var/lib/stowah/confext/NAME/first`, with a link to it in `/var/lib/confexts`, so that stowah updates it from then on. NAME
+  must be the item's in stowah's config: `NAME.raw` for `[confext.NAME]`.
+- `--confext-key FILE` is the public key that this item names as its `key`. Without it stowah updates the confext all the same, but
+  `stowah rollback confext.NAME` can't come back to this first version.
+- `--var-tree DIR` copies a folder into `/var`, labelled, such as what stowah fetched on a machine's previous install. With `--confext`
+  too, that confext is the one that merges.
 - With a confext, the install gets its machine ID (`/etc/machine-id`) here, so it has the same one in a boot without the confext.
   Without a confext, systemd makes one at the first boot.
 - `--seal NAME=FILE` seals a secret with the machine's TPM into `/etc/credstore.encrypted`, such as stowah's
   `stowah.registry` login. A disk image is made without that TPM, so seal it on the machine after the first boot instead.
   It is sealed without PCRs, which differ between the live system & the install: seal it again on
   the machine, to bind it to [its Secure Boot state & novatron's images](signing.md#sealed-images).
+
+## Take a key or a user away
+
+What `novatron-provision` wrote into `/etc` stays there, & systemd reads it at every boot. So on the machine:
+
+- **An SSH key:** take its line out of `~/.ssh/authorized_keys`, & leave the file, even if it is then empty. If you delete the file, the
+  next boot makes it again, with the key.
+- **A user:** first delete what would make it again, then the user. With its name for USER, in a root shell (`run0`), signed in as somebody
+  else:
+
+  ```sh
+  grep USER /etc/tmpfiles.d/50-novatron-provision.conf   # its home & SSH keys: take these lines out
+  rm -f /etc/sysusers.d/50-novatron-provision.conf /etc/polkit-1/rules.d/49-novatron-provision.rules
+  rm -f /etc/credstore/passwd.hashed-password.USER
+  userdel -r USER
+  ```
+
+  That first file holds what `--file` gave too, so don't delete all of it. A confext that brings the
+  same user has to drop it too.
 
 ## A confext with a certificate of its own
 

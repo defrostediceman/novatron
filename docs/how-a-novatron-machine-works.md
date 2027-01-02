@@ -122,8 +122,10 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
   options, one to a line, such as `hostname NAME`. Options on the command line override it.
 - **What it writes.** Nothing is created at install time; it writes the drop-ins systemd reads at first boot, labelled
   for SELinux: `/etc/hostname`, `sysusers.d` & `credstore/passwd.hashed-password.<user>` for the user (a hash only, no
-  trailing newline), `tmpfiles.d` for the home, `authorized_keys` & each `--file`.
-- **The confext.** `--confext FILE.raw` puts the signed confext in `/var/lib/confexts` & creates
+  trailing newline), `tmpfiles.d` for the home, `authorized_keys` & each `--file`. They stay, so what is deleted
+  [comes back at the next boot](install.md#take-a-key-or-a-user-away).
+- **The confext.** `--confext NAME.raw` puts the signed confext in `/var/lib/stowah/confext/NAME/first`, with a link to it in
+  `/var/lib/confexts`, as stowah keeps the versions it fetches, so stowah updates it from then on. It also creates
   `/var/lib/extensions.mutable/etc` labelled `etc_t`, so it merges in the initramfs of the very first boot,
   if the machine [trusts its certificate by then](install.md#a-confext-with-a-certificate-of-its-own).
   `--var-tree DIR` copies a folder into `/var`, such as stowah's records from a previous install.
@@ -213,6 +215,6 @@ The image is its own installer: `novatron-provision`, in every image, wraps `boo
 1. Write its confext in the private repository: network files, `/etc/novatron/firewall.d/*.nft` for each port it serves,
    `/etc/novatron/uki-addons` if any, `/etc/stowah/config.toml`, & a schedule for the bootc timer if it should update itself.
    Build, sign & publish it there.
-2. [Install it](install.md) with `--confext NAME.raw`, & `--seal stowah.registry=FILE` for the login to private packages.
+2. [Install it](install.md) with `--confext NAME.raw` & `--confext-key FILE`, & `--seal stowah.registry=FILE` for the login to private packages.
 3. On it, seal that login again [to the machine's boot](signing.md#sealed-images), & check `stowah status` & `run0 novatron-audit`: a `WARN` for a missing
    TPM or Secure Boot is expected only in a VM.
